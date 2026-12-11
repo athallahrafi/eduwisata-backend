@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  EDITOR
+}
+
+enum ProductStatus {
+  ACTIVE
+  DRAFT
+}
+
+enum ArticleStatus {
+  PUBLISHED
+  DRAFT
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String    @db.VarChar(120)
+  email        String    @unique @db.VarChar(191)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  role         UserRole  @default(ADMIN)
+  isActive     Boolean   @default(true) @map("is_active")
+  articles     Article[]
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique @db.VarChar(120)
+  slug        String    @unique @db.VarChar(140)
+  color       String    @default("success") @db.VarChar(30)
+  description String?   @db.Text
+  products    Product[]
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("categories")
+}
+
+model Product {
+  id               String        @id @default(cuid())
+  name             String        @db.VarChar(180)
+  slug             String        @unique @db.VarChar(200)
+  categoryId       String?       @map("category_id")
+  category         Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  price            Int           @default(0)
+  unit             String        @default("paket") @db.VarChar(50)
+  stock            Int           @default(0)
+  status           ProductStatus @default(ACTIVE)
+  featured         Boolean       @default(false)
+  image            String?       @db.Text
+  shortDescription String?       @map("short_description") @db.VarChar(300)
+  description      String?       @db.Text
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([featured])
+  @@map("products")
+}
+
+model Article {
+  id          String        @id @default(cuid())
+  title       String        @db.VarChar(220)
+  slug        String        @unique @db.VarChar(240)
+  excerpt     String?       @db.VarChar(400)
+  content     String        @db.LongText
+  coverImage  String?       @map("cover_image") @db.Text
+  authorName  String        @default("Admin Eduwisata") @map("author_name") @db.VarChar(120)
+  authorId    String?       @map("author_id")
+  author      User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  topic       String        @default("Umum") @db.VarChar(80)
+  tags        Json?
+  status      ArticleStatus @default(DRAFT)
+  publishedAt DateTime?     @map("published_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([topic])
+  @@index([publishedAt])
+  @@index([authorId])
+  @@map("articles")
+}
