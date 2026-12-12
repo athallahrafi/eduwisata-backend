@@ -31,7 +31,7 @@ export const getCategory = asyncHandler(async (req, res) => {
 })
 
 export const createCategory = asyncHandler(async (req, res) => {
-  const category = await categoryService.createCategory(req.body)
+  const category = await categoryService.createCategory(req.body, req.user)
   return sendSuccess(res, category, {
     httpCode: 201,
     context: 'eduwisata.categories.create',
@@ -39,7 +39,7 @@ export const createCategory = asyncHandler(async (req, res) => {
 })
 
 export const updateCategory = asyncHandler(async (req, res) => {
-  const category = await categoryService.updateCategory(req.params.id, req.body)
+  const category = await categoryService.updateCategory(req.params.id, req.body, req.user)
   return sendSuccess(res, category, {
     context: 'eduwisata.categories.update',
   })
@@ -49,6 +49,7 @@ export const deleteCategory = asyncHandler(async (req, res) => {
   const result = await categoryService.deleteCategory(
     req.params.id,
     req.query.replacementCategoryId,
+    req.user,
   )
   return sendSuccess(res, result, {
     context: 'eduwisata.categories.delete',

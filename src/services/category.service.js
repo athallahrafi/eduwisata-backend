@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma.js'
 import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
+import { recordActivity } from './notification.service.js'
 
 const formatCategory = (cat) => ({
   kind: 'eduwisata#category',
@@ -36,7 +37,9 @@ export const listCategories = async ({ page = 1, limit = 20, search, activeProdu
       include: {
         _count: {
           select: {
-            products: activeProductsOnly ? { where: { status: 'ACTIVE' } } : true,
+            products: activeProductsOnly
+              ? { where: { status: 'ACTIVE', deletedAt: null } }
+              : { where: { deletedAt: null } },
           },
         },
       },
@@ -55,7 +58,7 @@ export const getCategoryById = async (id) => {
   const category = await prisma.category.findUnique({
     where: { id },
     include: {
-      _count: { select: { products: true } },
+      _count: { select: { products: { where: { deletedAt: null } } } },
     },
   })
   if (!category) {
@@ -64,7 +67,7 @@ export const getCategoryById = async (id) => {
   return formatCategory(category)
 }
 
-export const createCategory = async ({ name, slug, color, description }) => {
+export const createCategory = async ({ name, slug, color, description }, user) => {
   const finalSlug = slugify(slug || name)
   if (!finalSlug) {
     throw ApiError.badRequest('Slug kategori tidak valid.')
@@ -78,14 +81,22 @@ export const createCategory = async ({ name, slug, color, description }) => {
       description: description ?? null,
     },
     include: {
-      _count: { select: { products: true } },
+      _count: { select: { products: { where: { deletedAt: null } } } },
     },
+  })
+
+  await recordActivity({
+    action: 'CREATE',
+    entityType: 'CATEGORY',
+    entityId: created.id,
+    entityTitle: created.name,
+    user,
   })
 
   return formatCategory(created)
 }
 
-export const updateCategory = async (id, payload) => {
+export const updateCategory = async (id, payload, user) => {
   const existing = await prisma.category.findUnique({ where: { id } })
   if (!existing) {
     throw ApiError.notFound('Kategori tidak ditemukan.')
@@ -107,14 +118,22 @@ export const updateCategory = async (id, payload) => {
     where: { id },
     data,
     include: {
-      _count: { select: { products: true } },
+      _count: { select: { products: { where: { deletedAt: null } } } },
     },
+  })
+
+  await recordActivity({
+    action: 'UPDATE',
+    entityType: 'CATEGORY',
+    entityId: updated.id,
+    entityTitle: updated.name,
+    user,
   })
 
   return formatCategory(updated)
 }
 
-export const deleteCategory = async (id, replacementCategoryId) => {
+export const deleteCategory = async (id, replacementCategoryId, user) => {
   const existing = await prisma.category.findUnique({ where: { id } })
   if (!existing) {
     throw ApiError.notFound('Kategori tidak ditemukan.')
@@ -138,6 +157,14 @@ export const deleteCategory = async (id, replacementCategoryId) => {
       data: { categoryId: replacementCategoryId || null },
     })
     await tx.category.delete({ where: { id } })
+  })
+
+  await recordActivity({
+    action: 'DELETE',
+    entityType: 'CATEGORY',
+    entityId: id,
+    entityTitle: existing.name,
+    user,
   })
 
   return {

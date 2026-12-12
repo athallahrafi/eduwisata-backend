@@ -143,8 +143,16 @@ async function main() {
   for (const prod of productsData) {
     await prisma.product.upsert({
       where: { slug: prod.slug },
-      update: prod,
-      create: prod,
+      update: {
+        ...prod,
+        createdById: admin.id,
+        createdByName: admin.name,
+      },
+      create: {
+        ...prod,
+        createdById: admin.id,
+        createdByName: admin.name,
+      },
     })
   }
 
@@ -220,8 +228,16 @@ async function main() {
   for (const art of articlesData) {
     await prisma.article.upsert({
       where: { slug: art.slug },
-      update: art,
-      create: art,
+      update: {
+        ...art,
+        createdById: admin.id,
+        createdByName: admin.name,
+      },
+      create: {
+        ...art,
+        createdById: admin.id,
+        createdByName: admin.name,
+      },
     })
   }
 

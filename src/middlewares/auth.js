@@ -32,12 +32,29 @@ export const authenticate = asyncHandler(async (req, res, next) => {
       name: true,
       email: true,
       role: true,
+      avatar: true,
       isActive: true,
+      isOnline: true,
+      lastActiveAt: true,
     },
   })
 
   if (!user || !user.isActive) {
     throw ApiError.unauthorized('Pengguna tidak ditemukan atau akun sedang dinonaktifkan.')
+  }
+
+  const isLogoutRoute = req.originalUrl?.includes('/auth/logout')
+  const now = new Date()
+  const staleMs = user.lastActiveAt ? now.getTime() - new Date(user.lastActiveAt).getTime() : Infinity
+  if (!isLogoutRoute && (!user.isOnline || staleMs > 30_000)) {
+    await prisma.user
+      .update({
+        where: { id: user.id },
+        data: { isOnline: true, lastActiveAt: now },
+      })
+      .catch(() => {})
+    user.isOnline = true
+    user.lastActiveAt = now
   }
 
   req.user = user

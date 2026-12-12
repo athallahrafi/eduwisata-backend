@@ -23,15 +23,28 @@ enum ArticleStatus {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  name         String    @db.VarChar(120)
-  email        String    @unique @db.VarChar(191)
-  passwordHash String    @map("password_hash") @db.VarChar(255)
-  role         UserRole  @default(ADMIN)
-  isActive     Boolean   @default(true) @map("is_active")
-  articles     Article[]
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  id               String             @id @default(cuid())
+  name             String             @db.VarChar(120)
+  email            String             @unique @db.VarChar(191)
+  passwordHash     String             @map("password_hash") @db.VarChar(255)
+  role             UserRole           @default(ADMIN)
+  avatar           String?            @db.Text
+  isActive         Boolean            @default(true) @map("is_active")
+  isOnline         Boolean            @default(false) @map("is_online")
+  lastActiveAt     DateTime?          @map("last_active_at")
+  articles         Article[]          @relation("ArticleAuthor")
+  createdArticles  Article[]          @relation("ArticleCreatedBy")
+  updatedArticles  Article[]          @relation("ArticleUpdatedBy")
+  deletedArticles  Article[]          @relation("ArticleDeletedBy")
+  createdProducts  Product[]          @relation("ProductCreatedBy")
+  updatedProducts  Product[]          @relation("ProductUpdatedBy")
+  deletedProducts  Product[]          @relation("ProductDeletedBy")
+  notifications    Notification[]     @relation("NotificationActor")
+  readLogs         NotificationRead[]
+  sentMessages     Message[]          @relation("MessageSender")
+  receivedMessages Message[]          @relation("MessageRecipient")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
 
   @@map("users")
 }
@@ -63,35 +76,112 @@ model Product {
   image            String?       @db.Text
   shortDescription String?       @map("short_description") @db.VarChar(300)
   description      String?       @db.Text
+  createdById      String?       @map("created_by_id")
+  createdByName    String?       @map("created_by_name") @db.VarChar(120)
+  createdBy        User?         @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById      String?       @map("updated_by_id")
+  updatedByName    String?       @map("updated_by_name") @db.VarChar(120)
+  updatedBy        User?         @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  deletedById      String?       @map("deleted_by_id")
+  deletedByName    String?       @map("deleted_by_name") @db.VarChar(120)
+  deletedBy        User?         @relation("ProductDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  deletedAt        DateTime?     @map("deleted_at")
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
   @@index([categoryId])
   @@index([status])
   @@index([featured])
+  @@index([deletedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([deletedById])
   @@map("products")
 }
 
 model Article {
-  id          String        @id @default(cuid())
-  title       String        @db.VarChar(220)
-  slug        String        @unique @db.VarChar(240)
-  excerpt     String?       @db.VarChar(400)
-  content     String        @db.LongText
-  coverImage  String?       @map("cover_image") @db.Text
-  authorName  String        @default("Admin Eduwisata") @map("author_name") @db.VarChar(120)
-  authorId    String?       @map("author_id")
-  author      User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
-  topic       String        @default("Umum") @db.VarChar(80)
-  tags        Json?
-  status      ArticleStatus @default(DRAFT)
-  publishedAt DateTime?     @map("published_at")
-  createdAt   DateTime      @default(now()) @map("created_at")
-  updatedAt   DateTime      @updatedAt @map("updated_at")
+  id            String        @id @default(cuid())
+  title         String        @db.VarChar(220)
+  slug          String        @unique @db.VarChar(240)
+  excerpt       String?       @db.VarChar(400)
+  content       String        @db.LongText
+  coverImage    String?       @map("cover_image") @db.Text
+  authorName    String        @default("Admin Eduwisata") @map("author_name") @db.VarChar(120)
+  authorId      String?       @map("author_id")
+  author        User?         @relation("ArticleAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdById   String?       @map("created_by_id")
+  createdByName String?       @map("created_by_name") @db.VarChar(120)
+  createdBy     User?         @relation("ArticleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById   String?       @map("updated_by_id")
+  updatedByName String?       @map("updated_by_name") @db.VarChar(120)
+  updatedBy     User?         @relation("ArticleUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  deletedById   String?       @map("deleted_by_id")
+  deletedByName String?       @map("deleted_by_name") @db.VarChar(120)
+  deletedBy     User?         @relation("ArticleDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  deletedAt     DateTime?     @map("deleted_at")
+  topic         String        @default("Umum") @db.VarChar(80)
+  tags          Json?
+  status        ArticleStatus @default(DRAFT)
+  publishedAt   DateTime?     @map("published_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
 
   @@index([status])
   @@index([topic])
   @@index([publishedAt])
   @@index([authorId])
+  @@index([deletedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([deletedById])
   @@map("articles")
+}
+
+model Notification {
+  id          String             @id @default(cuid())
+  action      String             @db.VarChar(30)
+  entityType  String             @map("entity_type") @db.VarChar(30)
+  entityId    String?            @map("entity_id") @db.VarChar(60)
+  entityTitle String             @map("entity_title") @db.VarChar(255)
+  message     String             @db.VarChar(500)
+  actorId     String?            @map("actor_id")
+  actorName   String             @map("actor_name") @db.VarChar(120)
+  actor       User?              @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  reads       NotificationRead[]
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@map("notifications")
+}
+
+model NotificationRead {
+  id             String       @id @default(cuid())
+  notificationId String       @map("notification_id")
+  userId         String       @map("user_id")
+  readAt         DateTime     @default(now()) @map("read_at")
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, userId])
+  @@index([userId])
+  @@map("notification_reads")
+}
+
+model Message {
+  id          String    @id @default(cuid())
+  senderId    String    @map("sender_id")
+  recipientId String    @map("recipient_id")
+  subject     String?   @db.VarChar(200)
+  body        String    @db.Text
+  isRead      Boolean   @default(false) @map("is_read")
+  readAt      DateTime? @map("read_at")
+  sender      User      @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient   User      @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([senderId])
+  @@index([recipientId])
+  @@index([createdAt])
+  @@map("messages")
 }

@@ -8,6 +8,10 @@ export const listArticlesSchema = {
     status: z.enum(['PUBLISHED', 'DRAFT']).optional(),
     topic: z.string().trim().optional(),
     sortOrder: z.enum(['asc', 'desc']).default('desc'),
+    onlyDeleted: z
+      .enum(['true', 'false'])
+      .transform((val) => val === 'true')
+      .optional(),
   }),
 }
 

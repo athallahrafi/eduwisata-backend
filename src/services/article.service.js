@@ -1,12 +1,19 @@
 import { prisma } from '../config/prisma.js'
 import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
+import { recordActivity } from './notification.service.js'
 
 const stripHtml = (html = '') =>
   String(html)
     .replace(/<[^>]*>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+
+const ARTICLE_INCLUDE = {
+  createdBy: { select: { id: true, name: true } },
+  updatedBy: { select: { id: true, name: true } },
+  deletedBy: { select: { id: true, name: true } },
+}
 
 const formatArticle = (art) => ({
   kind: 'eduwisata#article',
@@ -18,6 +25,13 @@ const formatArticle = (art) => ({
   coverImage: art.coverImage,
   authorName: art.authorName,
   authorId: art.authorId,
+  createdById: art.createdById || art.authorId || null,
+  createdByName: art.createdBy?.name || art.createdByName || art.authorName || null,
+  updatedById: art.updatedById || null,
+  updatedByName: art.updatedBy?.name || art.updatedByName || null,
+  deletedById: art.deletedById || null,
+  deletedByName: art.deletedBy?.name || art.deletedByName || null,
+  deletedAt: art.deletedAt || null,
   topic: art.topic,
   tags: Array.isArray(art.tags) ? art.tags : [],
   status: art.status,
@@ -33,8 +47,11 @@ export const listArticles = async ({
   status,
   topic,
   sortOrder = 'desc',
+  onlyDeleted = false,
 }) => {
-  const where = {}
+  const where = {
+    deletedAt: onlyDeleted ? { not: null } : null,
+  }
 
   if (search) {
     where.OR = [
@@ -60,7 +77,10 @@ export const listArticles = async ({
       where,
       skip,
       take: limit,
-      orderBy: [{ publishedAt: sortOrder }, { createdAt: sortOrder }],
+      orderBy: onlyDeleted
+        ? { deletedAt: 'desc' }
+        : [{ publishedAt: sortOrder }, { createdAt: sortOrder }],
+      include: ARTICLE_INCLUDE,
     }),
   ])
 
@@ -73,16 +93,22 @@ export const listArticles = async ({
 }
 
 export const getArticleById = async (id, { publishedOnly = false } = {}) => {
-  const article = await prisma.article.findUnique({ where: { id } })
-  if (!article || (publishedOnly && article.status !== 'PUBLISHED')) {
+  const article = await prisma.article.findUnique({
+    where: { id },
+    include: ARTICLE_INCLUDE,
+  })
+  if (!article || article.deletedAt || (publishedOnly && article.status !== 'PUBLISHED')) {
     throw ApiError.notFound('Artikel tidak ditemukan.')
   }
   return formatArticle(article)
 }
 
 export const getArticleBySlug = async (slug, { publishedOnly = false } = {}) => {
-  const article = await prisma.article.findUnique({ where: { slug } })
-  if (!article || (publishedOnly && article.status !== 'PUBLISHED')) {
+  const article = await prisma.article.findUnique({
+    where: { slug },
+    include: ARTICLE_INCLUDE,
+  })
+  if (!article || article.deletedAt || (publishedOnly && article.status !== 'PUBLISHED')) {
     throw ApiError.notFound('Artikel tidak ditemukan.')
   }
   return formatArticle(article)
@@ -104,6 +130,7 @@ export const createArticle = async (payload, user) => {
         ? new Date()
         : null
 
+  const actorName = user?.name || 'Admin Eduwisata'
   const created = await prisma.article.create({
     data: {
       title: payload.title,
@@ -111,25 +138,41 @@ export const createArticle = async (payload, user) => {
       excerpt: autoExcerpt.slice(0, 400),
       content: payload.content,
       coverImage: payload.coverImage ?? null,
-      authorName: payload.authorName || user?.name || 'Admin Eduwisata',
+      authorName: payload.authorName || actorName,
       authorId: user?.id || null,
+      createdById: user?.id || null,
+      createdByName: actorName,
+      updatedById: user?.id || null,
+      updatedByName: actorName,
       topic: payload.topic || 'Umum',
       tags: payload.tags || [],
       status: payload.status || 'DRAFT',
       publishedAt,
     },
+    include: ARTICLE_INCLUDE,
+  })
+
+  await recordActivity({
+    action: 'CREATE',
+    entityType: 'ARTICLE',
+    entityId: created.id,
+    entityTitle: created.title,
+    user,
   })
 
   return formatArticle(created)
 }
 
-export const updateArticle = async (id, payload) => {
+export const updateArticle = async (id, payload, user) => {
   const existing = await prisma.article.findUnique({ where: { id } })
-  if (!existing) {
+  if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Artikel tidak ditemukan.')
   }
 
-  const data = {}
+  const data = {
+    updatedById: user?.id || null,
+    updatedByName: user?.name || 'Admin Eduwisata',
+  }
   if (payload.title !== undefined) data.title = payload.title
   if (payload.slug !== undefined || payload.title !== undefined) {
     const computed = slugify(payload.slug || payload.title || existing.slug)
@@ -157,14 +200,23 @@ export const updateArticle = async (id, payload) => {
   const updated = await prisma.article.update({
     where: { id },
     data,
+    include: ARTICLE_INCLUDE,
+  })
+
+  await recordActivity({
+    action: 'UPDATE',
+    entityType: 'ARTICLE',
+    entityId: updated.id,
+    entityTitle: updated.title,
+    user,
   })
 
   return formatArticle(updated)
 }
 
-export const updateArticleStatus = async (id, status) => {
+export const updateArticleStatus = async (id, status, user) => {
   const existing = await prisma.article.findUnique({ where: { id } })
-  if (!existing) {
+  if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Artikel tidak ditemukan.')
   }
 
@@ -173,18 +225,55 @@ export const updateArticleStatus = async (id, status) => {
     data: {
       status,
       ...(status === 'PUBLISHED' && !existing.publishedAt ? { publishedAt: new Date() } : {}),
+      updatedById: user?.id || null,
+      updatedByName: user?.name || 'Admin Eduwisata',
     },
+    include: ARTICLE_INCLUDE,
+  })
+
+  await recordActivity({
+    action: 'UPDATE',
+    entityType: 'ARTICLE',
+    entityId: updated.id,
+    entityTitle: updated.title,
+    message: `${user?.name || 'Sistem'} mengubah status artikel "${updated.title}" menjadi ${status}`,
+    user,
   })
 
   return formatArticle(updated)
 }
 
-export const deleteArticle = async (id) => {
+export const deleteArticle = async (id, user) => {
   const existing = await prisma.article.findUnique({ where: { id } })
-  if (!existing) {
+  if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Artikel tidak ditemukan.')
   }
 
-  await prisma.article.delete({ where: { id } })
-  return { deleted: true, id }
+  const now = new Date()
+  const archivedSlug = `${existing.slug.slice(0, 215)}-del-${Date.now()}`
+
+  await prisma.article.update({
+    where: { id },
+    data: {
+      slug: archivedSlug,
+      deletedAt: now,
+      deletedById: user?.id || null,
+      deletedByName: user?.name || 'Admin Eduwisata',
+    },
+  })
+
+  await recordActivity({
+    action: 'DELETE',
+    entityType: 'ARTICLE',
+    entityId: existing.id,
+    entityTitle: existing.title,
+    user,
+  })
+
+  return {
+    deleted: true,
+    id,
+    deletedByName: user?.name || 'Admin Eduwisata',
+    deletedAt: now,
+  }
 }

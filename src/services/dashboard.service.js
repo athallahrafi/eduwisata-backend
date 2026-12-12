@@ -1,6 +1,9 @@
 import { prisma } from '../config/prisma.js'
+import { ONLINE_TIMEOUT_MS } from './user.service.js'
 
 export const getDashboardSummary = async () => {
+  const onlineThreshold = new Date(Date.now() - ONLINE_TIMEOUT_MS)
+
   const [
     totalProducts,
     activeProducts,
@@ -8,21 +11,32 @@ export const getDashboardSummary = async () => {
     totalCategories,
     totalArticles,
     publishedArticles,
+    totalUsers,
+    onlineUsers,
     recentProducts,
     recentArticles,
   ] = await Promise.all([
-    prisma.product.count(),
-    prisma.product.count({ where: { status: 'ACTIVE' } }),
-    prisma.product.count({ where: { featured: true } }),
+    prisma.product.count({ where: { deletedAt: null } }),
+    prisma.product.count({ where: { status: 'ACTIVE', deletedAt: null } }),
+    prisma.product.count({ where: { featured: true, deletedAt: null } }),
     prisma.category.count(),
-    prisma.article.count(),
-    prisma.article.count({ where: { status: 'PUBLISHED' } }),
+    prisma.article.count({ where: { deletedAt: null } }),
+    prisma.article.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
+    prisma.user.count(),
+    prisma.user.count({
+      where: {
+        isOnline: true,
+        lastActiveAt: { gte: onlineThreshold },
+      },
+    }),
     prisma.product.findMany({
+      where: { deletedAt: null },
       take: 5,
       orderBy: { createdAt: 'desc' },
       include: { category: true },
     }),
     prisma.article.findMany({
+      where: { deletedAt: null },
       take: 5,
       orderBy: { createdAt: 'desc' },
     }),
@@ -45,6 +59,10 @@ export const getDashboardSummary = async () => {
         published: publishedArticles,
         draft: totalArticles - publishedArticles,
       },
+      users: {
+        total: totalUsers,
+        online: onlineUsers,
+      },
     },
     recentProducts: recentProducts.map((p) => ({
       id: p.id,
@@ -53,7 +71,11 @@ export const getDashboardSummary = async () => {
       price: p.price,
       status: p.status,
       featured: p.featured,
-      category: p.category ? { id: p.category.id, name: p.category.name, color: p.category.color } : null,
+      category: p.category
+        ? { id: p.category.id, name: p.category.name, color: p.category.color }
+        : null,
+      createdByName: p.createdByName || null,
+      updatedByName: p.updatedByName || null,
       createdAt: p.createdAt,
     })),
     recentArticles: recentArticles.map((a) => ({
@@ -61,6 +83,8 @@ export const getDashboardSummary = async () => {
       title: a.title,
       slug: a.slug,
       authorName: a.authorName,
+      createdByName: a.createdByName || a.authorName || null,
+      updatedByName: a.updatedByName || null,
       topic: a.topic,
       status: a.status,
       publishedAt: a.publishedAt,
@@ -75,24 +99,24 @@ export const getPublicLandingPayload = async () => {
       orderBy: { name: 'asc' },
       include: {
         _count: {
-          select: { products: { where: { status: 'ACTIVE' } } },
+          select: { products: { where: { status: 'ACTIVE', deletedAt: null } } },
         },
       },
     }),
     prisma.product.findMany({
-      where: { status: 'ACTIVE', featured: true },
+      where: { status: 'ACTIVE', featured: true, deletedAt: null },
       take: 6,
       orderBy: { createdAt: 'desc' },
       include: { category: true },
     }),
     prisma.product.findMany({
-      where: { status: 'ACTIVE' },
+      where: { status: 'ACTIVE', deletedAt: null },
       take: 9,
       orderBy: { createdAt: 'desc' },
       include: { category: true },
     }),
     prisma.article.findMany({
-      where: { status: 'PUBLISHED' },
+      where: { status: 'PUBLISHED', deletedAt: null },
       take: 4,
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     }),

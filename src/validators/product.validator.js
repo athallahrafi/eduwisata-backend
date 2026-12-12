@@ -14,6 +14,10 @@ export const listProductsSchema = {
       .optional(),
     sortBy: z.enum(['createdAt', 'price', 'name', 'stock']).default('createdAt'),
     sortOrder: z.enum(['asc', 'desc']).default('desc'),
+    onlyDeleted: z
+      .enum(['true', 'false'])
+      .transform((val) => val === 'true')
+      .optional(),
   }),
 }
 

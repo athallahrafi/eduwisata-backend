@@ -8,6 +8,9 @@ import articleRoutes from './article.routes.js'
 import dashboardRoutes from './dashboard.routes.js'
 import uploadRoutes from './upload.routes.js'
 import publicRoutes from './public.routes.js'
+import userRoutes from './user.routes.js'
+import notificationRoutes from './notification.routes.js'
+import messageRoutes from './message.routes.js'
 
 const router = Router()
 
@@ -40,6 +43,9 @@ router.get('/health', async (req, res, next) => {
 })
 
 router.use('/auth', authRoutes)
+router.use('/users', userRoutes)
+router.use('/notifications', notificationRoutes)
+router.use('/messages', messageRoutes)
 router.use('/dashboard', dashboardRoutes)
 router.use('/categories', categoryRoutes)
 router.use('/products', productRoutes)

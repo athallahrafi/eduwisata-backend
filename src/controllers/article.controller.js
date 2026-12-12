@@ -48,21 +48,21 @@ export const createArticle = asyncHandler(async (req, res) => {
 })
 
 export const updateArticle = asyncHandler(async (req, res) => {
-  const article = await articleService.updateArticle(req.params.id, req.body)
+  const article = await articleService.updateArticle(req.params.id, req.body, req.user)
   return sendSuccess(res, article, {
     context: 'eduwisata.articles.update',
   })
 })
 
 export const updateArticleStatus = asyncHandler(async (req, res) => {
-  const article = await articleService.updateArticleStatus(req.params.id, req.body.status)
+  const article = await articleService.updateArticleStatus(req.params.id, req.body.status, req.user)
   return sendSuccess(res, article, {
     context: 'eduwisata.articles.patchStatus',
   })
 })
 
 export const deleteArticle = asyncHandler(async (req, res) => {
-  const result = await articleService.deleteArticle(req.params.id)
+  const result = await articleService.deleteArticle(req.params.id, req.user)
   return sendSuccess(res, result, {
     context: 'eduwisata.articles.delete',
   })

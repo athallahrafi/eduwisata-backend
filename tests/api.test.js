@@ -13,6 +13,8 @@ let replacementCategoryId
 let createdProductId
 let createdArticleId
 let uploadedFilename
+let createdEditorId
+let createdMessageIds = []
 
 before(async () => {
   await new Promise((resolve) => {
@@ -26,11 +28,18 @@ before(async () => {
 
 after(async () => {
   // Clean up any leftover test records safely
+  if (createdMessageIds.length > 0) {
+    await prisma.message.deleteMany({ where: { id: { in: createdMessageIds } } })
+  }
+  if (createdEditorId) {
+    await prisma.user.deleteMany({ where: { id: createdEditorId } })
+  }
   if (createdArticleId) {
     await prisma.article.deleteMany({ where: { id: createdArticleId } })
   }
   if (createdProductId) {
     await prisma.product.deleteMany({ where: { id: createdProductId } })
+    await prisma.notification.deleteMany({ where: { entityId: createdProductId } })
   }
   if (createdCategoryId) {
     await prisma.category.deleteMany({ where: { id: createdCategoryId } })
@@ -345,5 +354,178 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     assert.equal(dashRes.status, 200)
     assert.equal(dashJson.data.kind, 'eduwisata#dashboardSummary')
     assert.equal(dashJson.data.counts.categories.total, 4)
+    assert.ok(dashJson.data.counts.users.total >= 1)
+    assert.ok(dashJson.data.counts.users.online >= 1)
+  })
+
+  it('User profile, avatar, online/logout status, admin management, notifications, and messaging work', async () => {
+    const adminHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    }
+
+    // 1. Register second user (EDITOR)
+    const testEmail = `editor.test.${Date.now()}@eduwisata.id`
+    const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Editor Uji',
+        email: testEmail,
+        password: 'password123',
+      }),
+    })
+    const regJson = await regRes.json()
+    assert.equal(regRes.status, 201)
+    const editorToken = regJson.data.accessToken
+    createdEditorId = regJson.data.user.id
+    assert.equal(regJson.data.user.role, 'EDITOR')
+    assert.equal(regJson.data.user.isCurrentlyOnline, true)
+
+    // 2. Editor updates profile & avatar
+    const editorHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${editorToken}`,
+    }
+    const profRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+      method: 'PUT',
+      headers: editorHeaders,
+      body: JSON.stringify({
+        name: 'Editor Uji Diperbarui',
+        avatar: 'http://localhost:5000/uploads/avatar-test.png',
+      }),
+    })
+    const profJson = await profRes.json()
+    assert.equal(profRes.status, 200)
+    assert.equal(profJson.data.name, 'Editor Uji Diperbarui')
+    assert.equal(profJson.data.avatar, 'http://localhost:5000/uploads/avatar-test.png')
+
+    // 3. Editor creates a product -> createdByName & notification created
+    const prodRes = await fetch(`${baseUrl}/api/v1/products`, {
+      method: 'POST',
+      headers: editorHeaders,
+      body: JSON.stringify({
+        name: 'Produk Audit Test',
+        price: 25000,
+        status: 'ACTIVE',
+      }),
+    })
+    const prodJson = await prodRes.json()
+    assert.equal(prodRes.status, 201)
+    createdProductId = prodJson.data.id
+    assert.equal(prodJson.data.createdByName, 'Editor Uji Diperbarui')
+
+    // Admin updates product -> updatedByName tracked
+    const updProdRes = await fetch(`${baseUrl}/api/v1/products/${createdProductId}`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({ price: 30000 }),
+    })
+    const updProdJson = await updProdRes.json()
+    assert.equal(updProdRes.status, 200)
+    assert.equal(updProdJson.data.createdByName, 'Editor Uji Diperbarui')
+    assert.equal(updProdJson.data.updatedByName, 'Admin Eduwisata Belik Ayu')
+
+    // Admin soft-deletes product -> deletedByName tracked & visible in onlyDeleted=true
+    const delProdRes = await fetch(`${baseUrl}/api/v1/products/${createdProductId}`, {
+      method: 'DELETE',
+      headers: adminHeaders,
+    })
+    const delProdJson = await delProdRes.json()
+    assert.equal(delProdRes.status, 200)
+    assert.equal(delProdJson.data.deletedByName, 'Admin Eduwisata Belik Ayu')
+
+    const deletedListRes = await fetch(`${baseUrl}/api/v1/products?onlyDeleted=true`, {
+      headers: adminHeaders,
+    })
+    const deletedListJson = await deletedListRes.json()
+    assert.equal(deletedListRes.status, 200)
+    const deletedItem = deletedListJson.data.items.find((p) => p.id === createdProductId)
+    assert.ok(deletedItem)
+    assert.equal(deletedItem.deletedByName, 'Admin Eduwisata Belik Ayu')
+
+    // 4. Notifications list includes activity and mark-all-read works
+    const notifRes = await fetch(`${baseUrl}/api/v1/notifications`, {
+      headers: adminHeaders,
+    })
+    const notifJson = await notifRes.json()
+    assert.equal(notifRes.status, 200)
+    assert.ok(notifJson.data.items.length >= 3)
+    assert.ok(notifJson.data.items.some((n) => n.entityTitle === 'Produk Audit Test'))
+
+    const readAllRes = await fetch(`${baseUrl}/api/v1/notifications/read-all`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+    })
+    assert.equal(readAllRes.status, 200)
+
+    // 5. Messaging between editor and admin
+    const msgRes = await fetch(`${baseUrl}/api/v1/messages`, {
+      method: 'POST',
+      headers: editorHeaders,
+      body: JSON.stringify({
+        recipientId: updProdJson.data.updatedById,
+        subject: 'Halo Admin',
+        body: 'Mohon cek produk baru.',
+      }),
+    })
+    const msgJson = await msgRes.json()
+    assert.equal(msgRes.status, 201)
+    createdMessageIds.push(msgJson.data.id)
+
+    const inboxRes = await fetch(`${baseUrl}/api/v1/messages?box=inbox`, {
+      headers: adminHeaders,
+    })
+    const inboxJson = await inboxRes.json()
+    assert.equal(inboxRes.status, 200)
+    assert.ok(inboxJson.data.items.some((m) => m.id === msgJson.data.id))
+
+    // 6. Editor logs out -> isCurrentlyOnline becomes false
+    const logoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers: editorHeaders,
+    })
+    assert.equal(logoutRes.status, 200)
+
+    const usersRes = await fetch(`${baseUrl}/api/v1/users`, {
+      headers: adminHeaders,
+    })
+    const usersJson = await usersRes.json()
+    assert.equal(usersRes.status, 200)
+    const editorUser = usersJson.data.items.find((u) => u.id === createdEditorId)
+    assert.ok(editorUser)
+    assert.equal(editorUser.isCurrentlyOnline, false)
+    assert.ok(editorUser.lastActiveAt)
+
+    // 7. Editor cannot perform admin actions (403), Admin can reset password, change role, and delete user
+    const forbiddenRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
+      method: 'PUT',
+      headers: editorHeaders,
+      body: JSON.stringify({ role: 'ADMIN' }),
+    })
+    assert.equal(forbiddenRes.status, 403)
+
+    const roleRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({ role: 'ADMIN' }),
+    })
+    const roleJson = await roleRes.json()
+    assert.equal(roleRes.status, 200)
+    assert.equal(roleJson.data.role, 'ADMIN')
+
+    const resetRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}/reset-password`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ newPassword: 'newpassword123' }),
+    })
+    assert.equal(resetRes.status, 200)
+
+    const delUserRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
+      method: 'DELETE',
+      headers: adminHeaders,
+    })
+    assert.equal(delUserRes.status, 200)
+    createdEditorId = null
   })
 })

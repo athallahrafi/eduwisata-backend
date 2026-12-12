@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma.js'
 import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
+import { recordActivity } from './notification.service.js'
 
 const formatProduct = (prod) => ({
   kind: 'eduwisata#product',
@@ -24,9 +25,23 @@ const formatProduct = (prod) => ({
   image: prod.image,
   shortDescription: prod.shortDescription,
   description: prod.description,
+  createdById: prod.createdById || null,
+  createdByName: prod.createdBy?.name || prod.createdByName || null,
+  updatedById: prod.updatedById || null,
+  updatedByName: prod.updatedBy?.name || prod.updatedByName || null,
+  deletedById: prod.deletedById || null,
+  deletedByName: prod.deletedBy?.name || prod.deletedByName || null,
+  deletedAt: prod.deletedAt || null,
   createdAt: prod.createdAt,
   updatedAt: prod.updatedAt,
 })
+
+const PRODUCT_INCLUDE = {
+  category: true,
+  createdBy: { select: { id: true, name: true } },
+  updatedBy: { select: { id: true, name: true } },
+  deletedBy: { select: { id: true, name: true } },
+}
 
 const ensureCategoryExistsIfProvided = async (categoryId) => {
   if (!categoryId) return
@@ -54,8 +69,11 @@ export const listProducts = async ({
   featured,
   sortBy = 'createdAt',
   sortOrder = 'desc',
+  onlyDeleted = false,
 }) => {
-  const where = {}
+  const where = {
+    deletedAt: onlyDeleted ? { not: null } : null,
+  }
 
   if (search) {
     where.OR = [
@@ -89,8 +107,8 @@ export const listProducts = async ({
       where,
       skip,
       take: limit,
-      orderBy: { [sortBy]: sortOrder },
-      include: { category: true },
+      orderBy: onlyDeleted ? { deletedAt: 'desc' } : { [sortBy]: sortOrder },
+      include: PRODUCT_INCLUDE,
     }),
   ])
 
@@ -105,9 +123,9 @@ export const listProducts = async ({
 export const getProductById = async (id, { activeOnly = false } = {}) => {
   const product = await prisma.product.findUnique({
     where: { id },
-    include: { category: true },
+    include: PRODUCT_INCLUDE,
   })
-  if (!product || (activeOnly && product.status !== 'ACTIVE')) {
+  if (!product || product.deletedAt || (activeOnly && product.status !== 'ACTIVE')) {
     throw ApiError.notFound('Produk tidak ditemukan.')
   }
   return formatProduct(product)
@@ -116,15 +134,15 @@ export const getProductById = async (id, { activeOnly = false } = {}) => {
 export const getProductBySlug = async (slug, { activeOnly = false } = {}) => {
   const product = await prisma.product.findUnique({
     where: { slug },
-    include: { category: true },
+    include: PRODUCT_INCLUDE,
   })
-  if (!product || (activeOnly && product.status !== 'ACTIVE')) {
+  if (!product || product.deletedAt || (activeOnly && product.status !== 'ACTIVE')) {
     throw ApiError.notFound('Produk tidak ditemukan.')
   }
   return formatProduct(product)
 }
 
-export const createProduct = async (payload) => {
+export const createProduct = async (payload, user) => {
   await ensureCategoryExistsIfProvided(payload.categoryId)
 
   const finalSlug = slugify(payload.slug || payload.name)
@@ -132,6 +150,7 @@ export const createProduct = async (payload) => {
     throw ApiError.badRequest('Slug produk tidak valid.')
   }
 
+  const actorName = user?.name || 'Admin Eduwisata'
   const created = await prisma.product.create({
     data: {
       name: payload.name,
@@ -145,16 +164,28 @@ export const createProduct = async (payload) => {
       image: payload.image ?? null,
       shortDescription: payload.shortDescription ?? null,
       description: payload.description ?? null,
+      createdById: user?.id || null,
+      createdByName: actorName,
+      updatedById: user?.id || null,
+      updatedByName: actorName,
     },
-    include: { category: true },
+    include: PRODUCT_INCLUDE,
+  })
+
+  await recordActivity({
+    action: 'CREATE',
+    entityType: 'PRODUCT',
+    entityId: created.id,
+    entityTitle: created.name,
+    user,
   })
 
   return formatProduct(created)
 }
 
-export const updateProduct = async (id, payload) => {
+export const updateProduct = async (id, payload, user) => {
   const existing = await prisma.product.findUnique({ where: { id } })
-  if (!existing) {
+  if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Produk tidak ditemukan.')
   }
 
@@ -162,7 +193,10 @@ export const updateProduct = async (id, payload) => {
     await ensureCategoryExistsIfProvided(payload.categoryId)
   }
 
-  const data = {}
+  const data = {
+    updatedById: user?.id || null,
+    updatedByName: user?.name || 'Admin Eduwisata',
+  }
   if (payload.name !== undefined) data.name = payload.name
   if (payload.slug !== undefined || payload.name !== undefined) {
     const computed = slugify(payload.slug || payload.name || existing.slug)
@@ -184,15 +218,23 @@ export const updateProduct = async (id, payload) => {
   const updated = await prisma.product.update({
     where: { id },
     data,
-    include: { category: true },
+    include: PRODUCT_INCLUDE,
+  })
+
+  await recordActivity({
+    action: 'UPDATE',
+    entityType: 'PRODUCT',
+    entityId: updated.id,
+    entityTitle: updated.name,
+    user,
   })
 
   return formatProduct(updated)
 }
 
-export const updateProductFlags = async (id, { status, featured }) => {
+export const updateProductFlags = async (id, { status, featured }, user) => {
   const existing = await prisma.product.findUnique({ where: { id } })
-  if (!existing) {
+  if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Produk tidak ditemukan.')
   }
 
@@ -201,19 +243,55 @@ export const updateProductFlags = async (id, { status, featured }) => {
     data: {
       ...(status !== undefined ? { status } : {}),
       ...(featured !== undefined ? { featured } : {}),
+      updatedById: user?.id || null,
+      updatedByName: user?.name || 'Admin Eduwisata',
     },
-    include: { category: true },
+    include: PRODUCT_INCLUDE,
+  })
+
+  await recordActivity({
+    action: 'UPDATE',
+    entityType: 'PRODUCT',
+    entityId: updated.id,
+    entityTitle: updated.name,
+    message: `${user?.name || 'Sistem'} memperbarui status produk "${updated.name}"`,
+    user,
   })
 
   return formatProduct(updated)
 }
 
-export const deleteProduct = async (id) => {
+export const deleteProduct = async (id, user) => {
   const existing = await prisma.product.findUnique({ where: { id } })
-  if (!existing) {
+  if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Produk tidak ditemukan.')
   }
 
-  await prisma.product.delete({ where: { id } })
-  return { deleted: true, id }
+  const now = new Date()
+  const archivedSlug = `${existing.slug.slice(0, 175)}-del-${Date.now()}`
+
+  await prisma.product.update({
+    where: { id },
+    data: {
+      slug: archivedSlug,
+      deletedAt: now,
+      deletedById: user?.id || null,
+      deletedByName: user?.name || 'Admin Eduwisata',
+    },
+  })
+
+  await recordActivity({
+    action: 'DELETE',
+    entityType: 'PRODUCT',
+    entityId: existing.id,
+    entityTitle: existing.name,
+    user,
+  })
+
+  return {
+    deleted: true,
+    id,
+    deletedByName: user?.name || 'Admin Eduwisata',
+    deletedAt: now,
+  }
 }
