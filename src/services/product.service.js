@@ -77,10 +77,10 @@ export const listProducts = async ({
 
   if (search) {
     where.OR = [
-      { name: { contains: search } },
-      { shortDescription: { contains: search } },
-      { description: { contains: search } },
-      { slug: { contains: search } },
+      { name: { contains: search, mode: 'insensitive' } },
+      { shortDescription: { contains: search, mode: 'insensitive' } },
+      { description: { contains: search, mode: 'insensitive' } },
+      { slug: { contains: search, mode: 'insensitive' } },
     ]
   }
 

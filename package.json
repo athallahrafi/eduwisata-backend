@@ -17,7 +17,7 @@
   "keywords": [
     "express",
     "prisma",
-    "mysql",
+    "postgresql",
     "rest-api",
     "swagger",
     "eduwisata",

@@ -14,6 +14,7 @@ import { sendError, sendSuccess } from './utils/apiResponse.js'
 import { notFoundHandler } from './middlewares/notFound.js'
 import { errorHandler } from './middlewares/errorHandler.js'
 import apiV1Routes from './routes/index.js'
+import storeRoutes from './routes/store.routes.js'
 
 const app = express()
 
@@ -95,8 +96,9 @@ app.get('/', (req, res) => {
   )
 })
 
-// API v1 routes
+// API v1 routes & public location maps endpoints
 app.use('/api/v1', apiV1Routes)
+app.use('/api', storeRoutes)
 
 // 404 and global Google-standard error handler
 app.use(notFoundHandler)

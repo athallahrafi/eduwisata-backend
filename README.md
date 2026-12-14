@@ -1,16 +1,16 @@
 # Eduwisata Belik Ayu - Backend API
 
-RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) menggunakan **Express.js**, **MySQL**, **Prisma ORM**, **Zod**, **JWT**, dan **Swagger (OpenAPI 3.0)** dengan standar format pesan **Google JSON Style Guide**.
+RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) menggunakan **Express.js**, **PostgreSQL**, **Prisma ORM**, **Zod**, **JWT**, dan **Swagger (OpenAPI 3.0)** dengan standar format pesan **Google JSON Style Guide**.
 
 ## Prasyarat
 - Node.js >= 20
-- MySQL >= 8.0
+- PostgreSQL >= 15
 
 ## Setup & Menjalankan
 
-1. Pastikan database MySQL dibuat dan `.env` sesuai:
+1. Pastikan database PostgreSQL dibuat dan `.env` sesuai:
    ```sql
-   CREATE DATABASE IF NOT EXISTS eduwisata_cms CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE DATABASE eduwisata_cms;
    ```
 2. Install dependensi & generate Prisma client:
    ```bash
@@ -65,3 +65,31 @@ RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) men
     }
   }
   ```
+
+## Endpoint Peta Lokasi Wisata (`/api/stores`)
+
+- `GET /api/health` → `{ "ok": true }`
+- `GET /api/stores` → `{ "data": [...], "total": N }` (mendukung filter `?type=brand|mitra`, `?city=...`, `?q=...`)
+- `GET /api/stores/:id` → detail satu lokasi wisata atau `404` JSON jika tidak ditemukan.
+
+Data awal lokasi berada di `src/data/stores.js` dan dilayani melalui `src/services/store.service.js` (dengan validasi koordinat `lat` -90..90 dan `lng` -180..180). Untuk memindahkan ke database PostgreSQL/Prisma tanpa mengubah kontrak API, cukup ganti implementasi di `src/services/store.service.js`.
+
+### Contoh Skema Tabel `stores` (PostgreSQL)
+
+```sql
+CREATE TABLE stores (
+  id            SERIAL PRIMARY KEY,
+  name          VARCHAR(180) NOT NULL,
+  type          VARCHAR(20) NOT NULL DEFAULT 'brand', -- 'brand' | 'mitra'
+  city          VARCHAR(120) NOT NULL DEFAULT '',
+  address       TEXT NOT NULL DEFAULT '',
+  phone         VARCHAR(50) NOT NULL DEFAULT '',
+  opening_hours VARCHAR(100) NOT NULL DEFAULT '',
+  lat           DECIMAL(10, 7) NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lng           DECIMAL(10, 7) NOT NULL CHECK (lng BETWEEN -180 AND 180),
+  photo_url     TEXT NOT NULL DEFAULT '',
+  route_url     TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
+);
+```

@@ -18,7 +18,7 @@ const router = Router()
  * @swagger
  * /api/v1/health:
  *   get:
- *     summary: Cek status kesehatan API dan koneksi database MySQL
+ *     summary: Cek status kesehatan API dan koneksi database PostgreSQL
  *     tags: [System]
  *     responses:
  *       200:
@@ -32,7 +32,7 @@ router.get('/health', async (req, res, next) => {
       {
         kind: 'eduwisata#health',
         status: 'UP',
-        database: 'MySQL Connected',
+        database: 'PostgreSQL Connected',
         timestamp: new Date().toISOString(),
       },
       { context: 'eduwisata.system.health' },

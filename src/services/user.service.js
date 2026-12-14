@@ -28,7 +28,10 @@ export const formatUserPublic = (user) => ({
 export const listUsers = async ({ search, role } = {}) => {
   const where = {}
   if (search) {
-    where.OR = [{ name: { contains: search } }, { email: { contains: search } }]
+    where.OR = [
+      { name: { contains: search, mode: 'insensitive' } },
+      { email: { contains: search, mode: 'insensitive' } },
+    ]
   }
   if (role) {
     where.role = role

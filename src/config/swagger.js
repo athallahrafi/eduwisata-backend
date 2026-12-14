@@ -8,7 +8,7 @@ const options = {
       title: 'Eduwisata Belik Ayu CMS & Landing Page API',
       version: '1.0.0',
       description:
-        'RESTful API untuk dashboard CMS (`eduwisata-dashboard`) dan landing page (`kkn`) menggunakan Express.js, MySQL, Prisma ORM, serta format respons standar Google JSON Style Guide.',
+        'RESTful API untuk dashboard CMS (`eduwisata-dashboard`) dan landing page (`eduwisata-page`) menggunakan Express.js, PostgreSQL, Prisma ORM, serta format respons standar Google JSON Style Guide.',
     },
     servers: [
       {
@@ -24,7 +24,7 @@ const options = {
       { name: 'Products', description: 'Manajemen produk & paket wisata (CMS)' },
       { name: 'Articles', description: 'Manajemen & editor artikel (CMS)' },
       { name: 'Uploads', description: 'Unggah gambar produk & sampul artikel' },
-      { name: 'Public Landing Page', description: 'Endpoint publik untuk landing page (folder kkn)' },
+      { name: 'Public Landing Page', description: 'Endpoint publik untuk landing page (folder eduwisata-page)' },
     ],
     components: {
       securitySchemes: {

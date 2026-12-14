@@ -55,10 +55,10 @@ export const listArticles = async ({
 
   if (search) {
     where.OR = [
-      { title: { contains: search } },
-      { excerpt: { contains: search } },
-      { authorName: { contains: search } },
-      { topic: { contains: search } },
+      { title: { contains: search, mode: 'insensitive' } },
+      { excerpt: { contains: search, mode: 'insensitive' } },
+      { authorName: { contains: search, mode: 'insensitive' } },
+      { topic: { contains: search, mode: 'insensitive' } },
     ]
   }
 

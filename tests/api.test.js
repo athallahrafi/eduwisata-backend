@@ -58,7 +58,7 @@ after(async () => {
 })
 
 describe('Eduwisata Belik Ayu RESTful API', () => {
-  it('GET /api/v1/health returns Google JSON response with MySQL status UP', async () => {
+  it('GET /api/v1/health returns Google JSON response with PostgreSQL status UP', async () => {
     const res = await fetch(`${baseUrl}/api/v1/health`)
     const json = await res.json()
 
@@ -66,7 +66,7 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     assert.equal(json.apiVersion, '1.0')
     assert.equal(json.context, 'eduwisata.system.health')
     assert.equal(json.data.status, 'UP')
-    assert.equal(json.data.database, 'MySQL Connected')
+    assert.equal(json.data.database, 'PostgreSQL Connected')
   })
 
   it('GET /api-docs.json & /api-docs/ serve valid OpenAPI 3.0.3 Swagger documentation', async () => {

@@ -19,9 +19,9 @@ export const listCategories = async ({ page = 1, limit = 20, search, activeProdu
   const where = search
     ? {
         OR: [
-          { name: { contains: search } },
-          { slug: { contains: search } },
-          { description: { contains: search } },
+          { name: { contains: search, mode: 'insensitive' } },
+          { slug: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } },
         ],
       }
     : {}

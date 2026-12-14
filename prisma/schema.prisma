@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -104,7 +104,7 @@ model Article {
   title         String        @db.VarChar(220)
   slug          String        @unique @db.VarChar(240)
   excerpt       String?       @db.VarChar(400)
-  content       String        @db.LongText
+  content       String        @db.Text
   coverImage    String?       @map("cover_image") @db.Text
   authorName    String        @default("Admin Eduwisata") @map("author_name") @db.VarChar(120)
   authorId      String?       @map("author_id")
