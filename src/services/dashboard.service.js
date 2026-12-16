@@ -1,4 +1,7 @@
 import { prisma } from '../config/prisma.js'
+import { getAppearance } from './appearance.service.js'
+import { getPageTexts } from './pageText.service.js'
+import { getPublicTestimonials } from './testimonial.service.js'
 import { ONLINE_TIMEOUT_MS } from './user.service.js'
 
 export const getDashboardSummary = async () => {
@@ -94,7 +97,15 @@ export const getDashboardSummary = async () => {
 }
 
 export const getPublicLandingPayload = async () => {
-  const [categories, featuredProducts, latestProducts, latestArticles] = await Promise.all([
+  const [
+    categories,
+    featuredProducts,
+    latestProducts,
+    latestArticles,
+    testimonialPayload,
+    pageTextPayload,
+    appearancePayload,
+  ] = await Promise.all([
     prisma.category.findMany({
       orderBy: { name: 'asc' },
       include: {
@@ -120,6 +131,24 @@ export const getPublicLandingPayload = async () => {
       take: 4,
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     }),
+    getPublicTestimonials().catch((err) => {
+      if (err?.code === 'P2021') {
+        return { visible: false, items: [] }
+      }
+      throw err
+    }),
+    getPageTexts().catch((err) => {
+      if (err?.code === 'P2021') {
+        return { texts: null }
+      }
+      throw err
+    }),
+    getAppearance().catch((err) => {
+      if (err?.code === 'P2021') {
+        return { carousel: null, covers: null }
+      }
+      throw err
+    }),
   ])
 
   return {
@@ -135,5 +164,12 @@ export const getPublicLandingPayload = async () => {
     featuredProducts,
     latestProducts,
     latestArticles,
+    testimonialsVisible: Boolean(testimonialPayload?.visible),
+    testimonials: Array.isArray(testimonialPayload?.items) ? testimonialPayload.items : [],
+    pageTexts: pageTextPayload?.texts || null,
+    appearance: {
+      carousel: appearancePayload?.carousel || null,
+      covers: appearancePayload?.covers || null,
+    },
   }
 }

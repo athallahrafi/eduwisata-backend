@@ -9,8 +9,8 @@ router.get('/health', (req, res) => {
 
 router.get('/stores', async (req, res, next) => {
   try {
-    const { type, city, q } = req.query
-    const data = await listStores({ type, city, q })
+    const { city, q } = req.query
+    const data = await listStores({ city, q })
     res.json({
       data,
       total: data.length,

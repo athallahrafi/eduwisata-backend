@@ -185,3 +185,25 @@ model Message {
   @@index([createdAt])
   @@map("messages")
 }
+
+model Testimonial {
+  id         String   @id @default(cuid())
+  title      String   @db.VarChar(160)
+  author     String   @db.VarChar(120)
+  content    String   @db.VarChar(500)
+  coverImage String?  @map("cover_image") @db.Text
+  socialUrl  String?  @map("social_url") @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([createdAt])
+  @@map("testimonials")
+}
+
+model SiteSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("site_settings")
+}

@@ -5,6 +5,9 @@ import authRoutes from './auth.routes.js'
 import categoryRoutes from './category.routes.js'
 import productRoutes from './product.routes.js'
 import articleRoutes from './article.routes.js'
+import testimonialRoutes from './testimonial.routes.js'
+import pageTextRoutes from './pageText.routes.js'
+import appearanceRoutes from './appearance.routes.js'
 import dashboardRoutes from './dashboard.routes.js'
 import uploadRoutes from './upload.routes.js'
 import publicRoutes from './public.routes.js'
@@ -50,6 +53,9 @@ router.use('/dashboard', dashboardRoutes)
 router.use('/categories', categoryRoutes)
 router.use('/products', productRoutes)
 router.use('/articles', articleRoutes)
+router.use('/testimonials', testimonialRoutes)
+router.use('/page-texts', pageTextRoutes)
+router.use('/appearance', appearanceRoutes)
 router.use('/uploads', uploadRoutes)
 router.use('/public', publicRoutes)
 

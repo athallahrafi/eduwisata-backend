@@ -3,6 +3,9 @@ import * as articleController from '../controllers/article.controller.js'
 import * as categoryController from '../controllers/category.controller.js'
 import * as dashboardController from '../controllers/dashboard.controller.js'
 import * as productController from '../controllers/product.controller.js'
+import * as testimonialController from '../controllers/testimonial.controller.js'
+import * as pageTextController from '../controllers/pageText.controller.js'
+import * as appearanceController from '../controllers/appearance.controller.js'
 import { validate } from '../middlewares/validate.js'
 import { articleSlugParamSchema, listArticlesSchema } from '../validators/article.validator.js'
 import { listCategoriesSchema } from '../validators/category.validator.js'
@@ -136,5 +139,41 @@ router.get(
   validate(articleSlugParamSchema),
   articleController.getPublicArticleBySlug,
 )
+
+/**
+ * @swagger
+ * /api/v1/public/testimonials:
+ *   get:
+ *     summary: Ambil pengaturan visibilitas dan daftar testimoni publik untuk Landing Page
+ *     tags: [Public Landing Page]
+ *     responses:
+ *       200:
+ *         description: Status visibilitas dan daftar testimoni
+ */
+router.get('/testimonials', testimonialController.listPublicTestimonials)
+
+/**
+ * @swagger
+ * /api/v1/public/page-texts:
+ *   get:
+ *     summary: Ambil teks deskriptif dan naratif publik untuk halaman eduwisata-page
+ *     tags: [Public Landing Page]
+ *     responses:
+ *       200:
+ *         description: Teks halaman publik
+ */
+router.get('/page-texts', pageTextController.getPublicPageTexts)
+
+/**
+ * @swagger
+ * /api/v1/public/appearance:
+ *   get:
+ *     summary: Ambil carousel beranda dan foto sampul halaman publik untuk eduwisata-page
+ *     tags: [Public Landing Page]
+ *     responses:
+ *       200:
+ *         description: Data carousel dan sampul halaman publik
+ */
+router.get('/appearance', appearanceController.getPublicAppearance)
 
 export default router

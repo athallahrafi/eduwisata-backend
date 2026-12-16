@@ -69,7 +69,7 @@ RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) men
 ## Endpoint Peta Lokasi Wisata (`/api/stores`)
 
 - `GET /api/health` → `{ "ok": true }`
-- `GET /api/stores` → `{ "data": [...], "total": N }` (mendukung filter `?type=brand|mitra`, `?city=...`, `?q=...`)
+- `GET /api/stores` → `{ "data": [...], "total": N }` (mendukung filter `?city=...`, `?q=...`)
 - `GET /api/stores/:id` → detail satu lokasi wisata atau `404` JSON jika tidak ditemukan.
 
 Data awal lokasi berada di `src/data/stores.js` dan dilayani melalui `src/services/store.service.js` (dengan validasi koordinat `lat` -90..90 dan `lng` -180..180). Untuk memindahkan ke database PostgreSQL/Prisma tanpa mengubah kontrak API, cukup ganti implementasi di `src/services/store.service.js`.
@@ -80,7 +80,6 @@ Data awal lokasi berada di `src/data/stores.js` dan dilayani melalui `src/servic
 CREATE TABLE stores (
   id            SERIAL PRIMARY KEY,
   name          VARCHAR(180) NOT NULL,
-  type          VARCHAR(20) NOT NULL DEFAULT 'brand', -- 'brand' | 'mitra'
   city          VARCHAR(120) NOT NULL DEFAULT '',
   address       TEXT NOT NULL DEFAULT '',
   phone         VARCHAR(50) NOT NULL DEFAULT '',

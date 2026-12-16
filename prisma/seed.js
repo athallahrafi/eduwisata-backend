@@ -241,6 +241,15 @@ async function main() {
     })
   }
 
+  await prisma.siteSetting.upsert({
+    where: { key: 'testimonials' },
+    update: {},
+    create: {
+      key: 'testimonials',
+      value: { visible: true },
+    },
+  })
+
   console.log('Seed Eduwisata Belik Ayu CMS selesai.')
 }
 

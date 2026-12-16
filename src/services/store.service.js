@@ -1,7 +1,5 @@
 import { STORES_DATA } from '../data/stores.js'
 
-const VALID_TYPES = new Set(['brand', 'mitra'])
-
 export function isValidStore(store) {
   if (!store || typeof store !== 'object') return false
   if (typeof store.name !== 'string' || store.name.trim().length === 0) return false
@@ -25,11 +23,9 @@ export function isValidStore(store) {
 }
 
 function normalizeStore(store) {
-  const normalizedType = VALID_TYPES.has(store.type) ? store.type : 'brand'
   return {
     id: store.id,
     name: store.name.trim(),
-    type: normalizedType,
     city: typeof store.city === 'string' ? store.city.trim() : '',
     address: typeof store.address === 'string' ? store.address.trim() : '',
     phone: typeof store.phone === 'string' ? store.phone.trim() : '',
@@ -41,15 +37,8 @@ function normalizeStore(store) {
   }
 }
 
-export async function listStores({ type, city, q } = {}) {
+export async function listStores({ city, q } = {}) {
   let items = STORES_DATA.filter(isValidStore).map(normalizeStore)
-
-  if (type && typeof type === 'string') {
-    const cleanType = type.trim().toLowerCase()
-    if (VALID_TYPES.has(cleanType)) {
-      items = items.filter((item) => item.type === cleanType)
-    }
-  }
 
   if (city && typeof city === 'string' && city.trim()) {
     const cleanCity = city.trim().toLowerCase()

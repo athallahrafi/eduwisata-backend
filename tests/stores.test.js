@@ -28,38 +28,37 @@ describe('Stores Maps API (/api/health, /api/stores)', () => {
     assert.deepEqual(json, { ok: true })
   })
 
-  it('GET /api/stores returns validated stores and supports type, city, q filters', async () => {
+  it('GET /api/stores returns single Eduwisata location without mitra/type schema and supports city, q filters', async () => {
     const res = await fetch(`${baseUrl}/api/stores`)
     const json = await res.json()
     assert.equal(res.status, 200)
     assert.ok(Array.isArray(json.data))
-    assert.equal(json.total, json.data.length)
-    assert.ok(json.total >= 11)
+    assert.equal(json.total, 1)
+    assert.equal(json.data.length, 1)
 
     const first = json.data[0]
     assert.equal(first.name, 'Eduwisata Belik Ayu')
-    assert.equal(first.type, 'brand')
+    assert.equal('type' in first, false)
     assert.ok(first.lat >= -90 && first.lat <= 90)
     assert.ok(first.lng >= -180 && first.lng <= 180)
 
-    const mitraRes = await fetch(`${baseUrl}/api/stores?type=mitra`)
-    const mitraJson = await mitraRes.json()
-    assert.equal(mitraRes.status, 200)
-    assert.ok(mitraJson.total > 0)
-    assert.ok(mitraJson.data.every((s) => s.type === 'mitra'))
-
     const cityRes = await fetch(
-      `${baseUrl}/api/stores?city=${encodeURIComponent('Kota Yogyakarta')}`,
+      `${baseUrl}/api/stores?city=${encodeURIComponent('Kabupaten Gunungkidul')}`,
     )
     const cityJson = await cityRes.json()
     assert.equal(cityRes.status, 200)
-    assert.ok(cityJson.total > 0)
-    assert.ok(cityJson.data.every((s) => s.city === 'Kota Yogyakarta'))
+    assert.equal(cityJson.total, 1)
+    assert.equal(cityJson.data[0].city, 'Kabupaten Gunungkidul')
 
     const qRes = await fetch(`${baseUrl}/api/stores?q=${encodeURIComponent('Belik Ayu')}`)
     const qJson = await qRes.json()
     assert.equal(qRes.status, 200)
-    assert.ok(qJson.total >= 1)
+    assert.equal(qJson.total, 1)
+
+    const missQRes = await fetch(`${baseUrl}/api/stores?q=${encodeURIComponent('mitra-tidak-ada')}`)
+    const missQJson = await missQRes.json()
+    assert.equal(missQRes.status, 200)
+    assert.equal(missQJson.total, 0)
   })
 
   it('GET /api/stores/:id returns store or 404 JSON', async () => {
@@ -68,6 +67,7 @@ describe('Stores Maps API (/api/health, /api/stores)', () => {
     assert.equal(okRes.status, 200)
     assert.equal(okJson.id, 1)
     assert.equal(okJson.name, 'Eduwisata Belik Ayu')
+    assert.equal('type' in okJson, false)
 
     const missRes = await fetch(`${baseUrl}/api/stores/999999`)
     const missJson = await missRes.json()

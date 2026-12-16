@@ -11,6 +11,9 @@ const ENTITY_LABEL = {
   PRODUCT: 'produk',
   ARTICLE: 'artikel',
   CATEGORY: 'kategori',
+  TESTIMONIAL: 'testimoni',
+  PAGE_TEXT: 'teks halaman',
+  APPEARANCE: 'tampilan',
   USER: 'pengguna',
 }
 
