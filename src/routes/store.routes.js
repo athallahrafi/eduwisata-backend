@@ -1,10 +1,13 @@
 import { Router } from 'express'
+import * as instagramController from '../controllers/instagram.controller.js'
+import * as instagramService from '../services/instagram.service.js'
 import { getStoreById, listStores } from '../services/store.service.js'
 
 const router = Router()
 
-router.get('/health', (req, res) => {
-  res.json({ ok: true })
+router.get('/health', async (req, res) => {
+  const health = await instagramService.getHealthInfo()
+  res.json(health)
 })
 
 router.get('/stores', async (req, res, next) => {
@@ -33,5 +36,9 @@ router.get('/stores/:id', async (req, res, next) => {
     return next(err)
   }
 })
+
+router.get('/instagram/profile', instagramController.getRawInstagramProfile)
+router.get('/instagram/posts', instagramController.getRawInstagramPosts)
+router.get('/instagram/media/:filename', instagramController.serveCachedMedia)
 
 export default router

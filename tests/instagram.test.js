@@ -1,0 +1,469 @@
+import { after, before, describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import jwt from 'jsonwebtoken'
+import app from '../src/app.js'
+import { env } from '../src/config/env.js'
+import { prisma } from '../src/config/prisma.js'
+import { createInstagramService, parseInstagramLimit } from '../src/services/instagram.service.js'
+
+function createInMemorySettingStub() {
+  const settings = new Map()
+  const activityLog = []
+
+  const db = {
+    siteSetting: {
+      async findUnique({ where }) {
+        return settings.get(where.key) || null
+      },
+      async upsert({ where, update, create }) {
+        const existing = settings.get(where.key)
+        const now = new Date()
+        const record = existing
+          ? { ...existing, ...update, updatedAt: now }
+          : { ...create, updatedAt: now }
+        settings.set(where.key, record)
+        return record
+      },
+    },
+  }
+
+  const notify = async (entry) => {
+    activityLog.push(entry)
+    return entry
+  }
+
+  return { db, notify, activityLog }
+}
+
+describe('Instagram API Service (OAuth, Refresh, Cache & Sample Fallback)', () => {
+  it('parses valid limit 1-5 and defaults invalid values to 5', () => {
+    assert.equal(parseInstagramLimit(undefined), 5)
+    assert.equal(parseInstagramLimit(''), 5)
+    assert.equal(parseInstagramLimit('3'), 3)
+    assert.equal(parseInstagramLimit('5'), 5)
+    assert.equal(parseInstagramLimit('0'), 5)
+    assert.equal(parseInstagramLimit('6'), 5)
+    assert.equal(parseInstagramLimit('abc'), 5)
+    assert.equal(parseInstagramLimit('-1'), 5)
+  })
+
+  it('returns fallback sample feed (max 5, source=contoh) when no token connected', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-sample-'))
+    const { db, notify } = createInMemorySettingStub()
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_APP_ID: '',
+        IG_APP_SECRET: '',
+        IG_REDIRECT_URI: '',
+        IG_ACCESS_TOKEN: '',
+        ADMIN_KEY: '',
+        IG_CACHE_TTL_MINUTES: 60,
+      },
+      tokenStorePath: path.join(tmpDir, 'token.json'),
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const res = await service.getPosts(5)
+    assert.equal(res.source, 'contoh')
+    assert.equal(res.posts.length, 5)
+    assert.equal(res.total, 5)
+    assert.ok(res.posts.every((p) => p.imageUrl.startsWith('data:image/svg+xml')))
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('fetches Graph API v25.0 feed, caches media locally without CDN hotlink, and enforces 1h cache', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-live-'))
+    const tokenPath = path.join(tmpDir, 'token.json')
+    const mediaDir = path.join(tmpDir, 'media')
+    await fs.writeFile(
+      tokenPath,
+      JSON.stringify({
+        accessToken: 'IG_LIVE_TOKEN',
+        obtainedAt: Date.now(),
+        refreshedAt: Date.now(),
+        expiresAt: Date.now() + 50 * 24 * 60 * 60 * 1000,
+      }),
+      { mode: 0o600 },
+    )
+
+    let graphCallCount = 0
+    const mockFetch = async (url) => {
+      const target = String(url)
+      if (target.startsWith('https://graph.instagram.com/v25.0/me?')) {
+        graphCallCount += 1
+        return {
+          ok: true,
+          async json() {
+            return {
+              user_id: '12345',
+              username: 'belikayu.official',
+              name: 'Eduwisata Belik Ayu',
+              profile_picture_url: 'https://cdn.example.com/avatar.jpg',
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.instagram.com/v25.0/me/media')) {
+        graphCallCount += 1
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                {
+                  id: 'ig_old',
+                  caption: 'Post lama',
+                  media_type: 'IMAGE',
+                  media_url: 'https://cdn.example.com/p1.jpg',
+                  permalink: 'https://www.instagram.com/p/old/',
+                  timestamp: '2026-12-01T10:00:00+0000',
+                },
+                {
+                  id: 'ig_video',
+                  caption: 'Post video terbaru',
+                  media_type: 'VIDEO',
+                  media_url: 'https://cdn.example.com/video.mp4',
+                  thumbnail_url: 'https://cdn.example.com/thumb.jpg',
+                  permalink: 'https://www.instagram.com/reel/vid/',
+                  timestamp: '2026-12-15T10:00:00+0000',
+                },
+              ],
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://cdn.example.com/')) {
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'image/jpeg' }),
+          async arrayBuffer() {
+            return new Uint8Array([1, 2, 3, 4]).buffer
+          },
+        }
+      }
+      throw new Error(`Unexpected fetch URL: ${target}`)
+    }
+
+    const { db, notify } = createInMemorySettingStub()
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_APP_ID: 'app_1',
+        IG_APP_SECRET: 'sec_1',
+        IG_REDIRECT_URI: 'http://localhost:5000/auth/instagram/callback',
+        IG_ACCESS_TOKEN: '',
+        ADMIN_KEY: 'secret-key',
+        IG_CACHE_TTL_MINUTES: 60,
+      },
+      fetchFn: mockFetch,
+      tokenStorePath: tokenPath,
+      mediaCacheDir: mediaDir,
+    })
+
+    const first = await service.getPosts(5)
+    assert.equal(first.source, 'instagram')
+    assert.equal(first.profile.username, 'belikayu.official')
+    assert.equal(first.profile.avatarUrl, '/api/instagram/media/avatar-12345.jpg')
+    assert.equal(first.posts.length, 2)
+    assert.equal(first.posts[0].id, 'ig_video') // sorted newest first
+    assert.equal(first.posts[0].mediaType, 'VIDEO')
+    assert.equal(first.posts[0].imageUrl, '/api/instagram/media/post-ig_video.jpg') // local proxy/cache, no CDN hotlink
+    assert.equal(graphCallCount, 2)
+
+    // Second call uses 1-hour in-memory cache (no new graph calls)
+    const cached = await service.getPosts(1)
+    assert.equal(cached.posts.length, 1)
+    assert.equal(graphCallCount, 2)
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('auto-refreshes token only when age > 24h and remaining < 15 days, and supports OAuth code exchange', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-oauth-'))
+    const tokenPath = path.join(tmpDir, 'token.json')
+    const now = Date.now()
+    // Obtained 46 days ago, expires in 14 days -> eligible for auto-refresh
+    await fs.writeFile(
+      tokenPath,
+      JSON.stringify({
+        accessToken: 'OLD_TOKEN',
+        obtainedAt: now - 46 * 24 * 60 * 60 * 1000,
+        refreshedAt: now - 46 * 24 * 60 * 60 * 1000,
+        expiresAt: now + 14 * 24 * 60 * 60 * 1000,
+      }),
+      { mode: 0o600 },
+    )
+
+    const mockFetch = async (url) => {
+      const target = String(url)
+      if (target.startsWith('https://graph.instagram.com/refresh_access_token')) {
+        return {
+          ok: true,
+          async json() {
+            return { access_token: 'NEW_REFRESHED_TOKEN', expires_in: 5184000 }
+          },
+        }
+      }
+      if (target === 'https://api.instagram.com/oauth/access_token') {
+        return {
+          ok: true,
+          async json() {
+            return { access_token: 'SHORT_TOKEN', user_id: '999' }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.instagram.com/access_token')) {
+        return {
+          ok: true,
+          async json() {
+            return { access_token: 'LONG_LIVED_TOKEN', expires_in: 5184000 }
+          },
+        }
+      }
+      return { ok: false, status: 404, async json() { return {} } }
+    }
+
+    const { db, notify } = createInMemorySettingStub()
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_APP_ID: 'app_1',
+        IG_APP_SECRET: 'sec_1',
+        IG_REDIRECT_URI: 'http://localhost:5000/auth/instagram/callback',
+        IG_ACCESS_TOKEN: '',
+        ADMIN_KEY: 'my-admin-key',
+        IG_CACHE_TTL_MINUTES: 60,
+      },
+      fetchFn: mockFetch,
+      tokenStorePath: tokenPath,
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const refreshResult = await service.maybeRefreshToken()
+    assert.equal(refreshResult.refreshed, true)
+    const storedAfterRefresh = JSON.parse(await fs.readFile(tokenPath, 'utf8'))
+    assert.equal(storedAfterRefresh.accessToken, 'NEW_REFRESHED_TOKEN')
+
+    // Test OAuth state generation and single-use callback exchange
+    assert.throws(() => service.createOAuthAuthorizeUrl({ adminKey: 'wrong' }))
+    const { url, state } = service.createOAuthAuthorizeUrl({ adminKey: 'my-admin-key' })
+    assert.ok(url.includes('https://www.instagram.com/oauth/authorize'))
+    assert.ok(url.includes('instagram_business_basic'))
+
+    const callbackRes = await service.handleOAuthCallback({ code: 'auth_code_123', state })
+    assert.equal(callbackRes.connected, true)
+    const storedAfterOauth = JSON.parse(await fs.readFile(tokenPath, 'utf8'))
+    assert.equal(storedAfterOauth.accessToken, 'LONG_LIVED_TOKEN')
+
+    // Reusing single-use state must fail
+    await assert.rejects(() => service.handleOAuthCallback({ code: 'auth_code_123', state }))
+
+    // Manual IG_ACCESS_TOKEN save via dashboard helper
+    const manualStatus = await service.saveManualAccessToken(
+      { accessToken: 'IG_MANUAL_DASHBOARD_TOKEN_1234567890', expiresInDays: 45 },
+      { id: 'usr_admin', name: 'Admin' },
+    )
+    assert.equal(manualStatus.instagramConnected, true)
+    assert.equal(manualStatus.tokenSource, 'manual')
+    assert.equal(manualStatus.accessToken, undefined)
+    const storedAfterManual = JSON.parse(await fs.readFile(tokenPath, 'utf8'))
+    assert.equal(storedAfterManual.accessToken, 'IG_MANUAL_DASHBOARD_TOKEN_1234567890')
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+})
+
+describe('Instagram HTTP Endpoints & Deploy CORS Rules', () => {
+  let server
+  let baseUrl
+  let validAdminToken
+  const settingsMap = new Map()
+
+  const originalUserFindUnique = prisma.user.findUnique
+  const originalSiteFindUnique = prisma.siteSetting.findUnique
+  const originalSiteUpsert = prisma.siteSetting.upsert
+  const originalNotifCreate = prisma.notification.create
+
+  before(async () => {
+    prisma.user.findUnique = async () => ({
+      id: 'usr_test_admin',
+      name: 'Admin Test',
+      email: 'admin@eduwisata.id',
+      role: 'ADMIN',
+      avatar: null,
+      isActive: true,
+      isOnline: true,
+      lastActiveAt: new Date(),
+    })
+    prisma.siteSetting.findUnique = async ({ where }) => settingsMap.get(where.key) || null
+    prisma.siteSetting.upsert = async ({ where, update, create }) => {
+      const existing = settingsMap.get(where.key)
+      const record = existing
+        ? { ...existing, ...update, updatedAt: new Date() }
+        : { ...create, updatedAt: new Date() }
+      settingsMap.set(where.key, record)
+      return record
+    }
+    prisma.notification.create = async ({ data }) => ({ id: 'notif_ig', ...data })
+
+    validAdminToken = jwt.sign(
+      { sub: 'usr_test_admin', email: 'admin@eduwisata.id', role: 'ADMIN' },
+      env.JWT_SECRET,
+      { expiresIn: '1h' },
+    )
+
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        const { port } = server.address()
+        baseUrl = `http://localhost:${port}`
+        resolve()
+      })
+    })
+  })
+
+  after(async () => {
+    prisma.user.findUnique = originalUserFindUnique
+    prisma.siteSetting.findUnique = originalSiteFindUnique
+    prisma.siteSetting.upsert = originalSiteUpsert
+    prisma.notification.create = originalNotifCreate
+    await new Promise((resolve) => server.close(resolve))
+  })
+
+  it('GET /api/health returns instagramConnected & oauthConfigured, and unknown path returns 404 JSON', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/health`)
+    assert.equal(healthRes.status, 200)
+    const health = await healthRes.json()
+    assert.equal(health.ok, true)
+    assert.equal(typeof health.instagramConnected, 'boolean')
+    assert.equal(typeof health.oauthConfigured, 'boolean')
+
+    const nfRes = await fetch(`${baseUrl}/api/instagram/unknown-endpoint`)
+    assert.equal(nfRes.status, 404)
+    const nfJson = await nfRes.json()
+    assert.ok(nfJson.error)
+  })
+
+  it('GET /api/instagram/profile & /api/instagram/posts?limit=3 enforce limit 1-5 cleanly', async () => {
+    const profileRes = await fetch(`${baseUrl}/api/instagram/profile`)
+    assert.equal(profileRes.status, 200)
+    const profile = await profileRes.json()
+    assert.equal(profile.username, 'naraksaberdampak.uad2026')
+
+    const limit3Res = await fetch(`${baseUrl}/api/instagram/posts?limit=3`)
+    assert.equal(limit3Res.status, 200)
+    const limit3 = await limit3Res.json()
+    assert.equal(limit3.posts.length, 3)
+    assert.equal(limit3.source, 'contoh')
+
+    const invalidLimitRes = await fetch(`${baseUrl}/api/instagram/posts?limit=99`)
+    assert.equal(invalidLimitRes.status, 200)
+    const invalidLimit = await invalidLimitRes.json()
+    assert.equal(invalidLimit.posts.length, 5)
+  })
+
+  it('PUT /api/v1/instagram/settings requires auth, validates input, and updates profile override', async () => {
+    const unauth = await fetch(`${baseUrl}/api/v1/instagram/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'baru' }),
+    })
+    assert.equal(unauth.status, 401)
+
+    const okRes = await fetch(`${baseUrl}/api/v1/instagram/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({
+        username: 'eduwisata.belikayu',
+        displayName: 'Taman Eduwisata Belik Ayu',
+        useCustomProfileLabels: true,
+      }),
+    })
+    assert.equal(okRes.status, 200)
+
+    const profileRes = await fetch(`${baseUrl}/api/instagram/profile`)
+    const profile = await profileRes.json()
+    assert.equal(profile.username, 'eduwisata.belikayu')
+    assert.equal(profile.displayName, 'Taman Eduwisata Belik Ayu')
+
+    // Toggle visibility off -> public feed reflects visible: false
+    const hideRes = await fetch(`${baseUrl}/api/v1/instagram/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({ visible: false }),
+    })
+    assert.equal(hideRes.status, 200)
+    const feedHidden = await (await fetch(`${baseUrl}/api/instagram/posts?limit=5`)).json()
+    assert.equal(feedHidden.visible, false)
+
+    // Restore visibility on
+    const showRes = await fetch(`${baseUrl}/api/v1/instagram/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({ visible: true }),
+    })
+    assert.equal(showRes.status, 200)
+    const feedShown = await (await fetch(`${baseUrl}/api/instagram/posts?limit=5`)).json()
+    assert.equal(feedShown.visible, true)
+  })
+
+  it('PUT /api/v1/instagram/token validates auth/token format, stores token safely without leaking it, and DELETE removes it', async () => {
+    const unauth = await fetch(`${baseUrl}/api/v1/instagram/token`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken: 'IG_VALID_LONG_TOKEN_1234567890' }),
+    })
+    assert.equal(unauth.status, 401)
+
+    const bad = await fetch(`${baseUrl}/api/v1/instagram/token`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({ accessToken: 'short token' }),
+    })
+    assert.equal(bad.status, 400)
+
+    const ok = await fetch(`${baseUrl}/api/v1/instagram/token`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({
+        accessToken: 'IGAA_TEST_DASHBOARD_ACCESS_TOKEN_123456',
+        expiresInDays: 60,
+      }),
+    })
+    assert.equal(ok.status, 200)
+    const okJson = await ok.json()
+    assert.equal(okJson.data.instagramConnected, true)
+    assert.equal(okJson.data.tokenSource, 'manual')
+    assert.equal(JSON.stringify(okJson).includes('IGAA_TEST_DASHBOARD_ACCESS_TOKEN_123456'), false)
+
+    const del = await fetch(`${baseUrl}/api/v1/instagram/token`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${validAdminToken}` },
+    })
+    assert.equal(del.status, 200)
+    const delJson = await del.json()
+    assert.equal(delJson.data.instagramConnected, false)
+  })
+})

@@ -8,15 +8,20 @@ export const DEFAULT_PAGE_TEXTS = {
       'Paket kunjungan edukatif untuk pelajar, komunitas, dan keluarga.',
     heroSlide3Title: 'Produk Lokal Berkualitas',
     heroSlide3Description:
-      'Aneka olahan herbal, kuliner tradisional, dan kerajinan warga.',
+      'Aneka olahan herbal, dan kerajinan warga.',
     pageTitle: 'Eduwisata Belik Ayu',
     pageSubtitle:
-      'Wisata edukasi alam, pertanian organik, kuliner tradisional, dan pemberdayaan UMKM desa.',
+      'Wisata edukasi alam, pertanian organik, dan pemberdayaan UMKM desa.',
+    trustBar1: 'Panen Langsung dari Kebun',
+    trustBar2: 'Wisata Edukasi Keluarga',
+    trustBar3: 'Harga Ramah Petani Lokal',
+    trustBar4: 'Budidaya Terawat & Bersih',
+    trustBar5: 'Kebun Wilayah DIY',
   },
   products: {
     pageTitle: 'Produk & Paket Eduwisata',
     pageSubtitle:
-      'Pilih kategori untuk menjelajahi paket wisata edukasi, kuliner tradisional, dan produk UMKM Belik Ayu.',
+      'Pilih kategori untuk menjelajahi paket wisata edukasi,  dan produk UMKM Belik Ayu.',
   },
   articles: {
     pageTitle: 'Artikel & Berita Eduwisata',
@@ -31,7 +36,7 @@ export const DEFAULT_PAGE_TEXTS = {
     profileParagraph1:
       'Eduwisata Belik Ayu merupakan destinasi wisata edukasi berbasis masyarakat yang memadukan kelestarian sumber mata air alami, lahan pertanian organik, serta produk kreatif UMKM desa. Kawasan ini dirancang sebagai wahana pembelajaran luar ruang yang ramah bagi pelajar, keluarga, komunitas, maupun mitra akademik.',
     profileParagraph2:
-      'Melalui pendekatan praktik langsung, pengunjung tidak hanya menikmati suasana asri pedesaan, tetapi juga turut belajar menanam padi, mengenal tanaman obat keluarga, membuat kompos, membatik ecoprint, hingga mencicipi kuliner tradisional warga.',
+      'Melalui pendekatan praktik langsung, pengunjung tidak hanya menikmati suasana asri pedesaan, tetapi juga turut belajar menanam padi, mengenal tanaman obat keluarga, membuat kompos.',
     pillar1Title: 'Edukasi Alam & Pertanian',
     pillar1Description:
       'Program pembelajaran ekosistem mata air, budidaya tanaman organik, dan kegiatan outbound edukatif untuk semua jenjang usia.',
@@ -40,7 +45,7 @@ export const DEFAULT_PAGE_TEXTS = {
       'Mendukung kelompok ibu-ibu PKK, pengrajin bambu, dan petani lokal memasarkan produk herbal serta kerajinan khas desa.',
     pillar3Title: 'Pelestarian Budaya Desa',
     pillar3Description:
-      'Menjaga kearifan lokal melalui sajian kuliner tradisional dan workshop seni ramah lingkungan bersama pemandu desa.',
+      'Menjaga kearifan lokal melalui workshop seni ramah lingkungan bersama pemandu desa.',
   },
   address: {
     mapTitle: 'Peta Lokasi Eduwisata Belik Ayu',
@@ -73,7 +78,7 @@ export const DEFAULT_PAGE_TEXTS = {
       'Program outing class, studi lapangan ekologi, kurikulum merdeka belajar, hingga pendampingan KKN dan pengabdian masyarakat.',
     program2Title: 'Kemitraan UMKM & Pemasaran Produk Lokal',
     program2Description:
-      'Kolaborasi produksi, pengemasan, serta distribusi produk olahan herbal, kuliner desa, dan kerajinan tangan warga.',
+      'Kolaborasi produksi, pengemasan, serta distribusi produk olahan herbal, dan kerajinan tangan warga.',
     program3Title: 'Kemitraan Komunitas & Perusahaan (CSR)',
     program3Description:
       'Pelaksanaan kegiatan penghijauan, konservasi mata air, workshop ecoprint, serta gathering komunitas bernuansa alam.',

@@ -1,63 +1,161 @@
 import { prisma } from '../config/prisma.js'
+import { resolveCategoryType } from '../constants/productAttributeOptions.js'
 import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
 import { recordActivity } from './notification.service.js'
 
-const formatProduct = (prod) => ({
-  kind: 'eduwisata#product',
-  id: prod.id,
-  name: prod.name,
-  slug: prod.slug,
-  categoryId: prod.categoryId,
-  category: prod.category
-    ? {
-        id: prod.category.id,
-        name: prod.category.name,
-        slug: prod.category.slug,
-        color: prod.category.color,
-      }
-    : null,
-  price: prod.price,
-  unit: prod.unit,
-  stock: prod.stock,
-  status: prod.status,
-  featured: prod.featured,
-  image: prod.image,
-  shortDescription: prod.shortDescription,
-  description: prod.description,
-  createdById: prod.createdById || null,
-  createdByName: prod.createdBy?.name || prod.createdByName || null,
-  updatedById: prod.updatedById || null,
-  updatedByName: prod.updatedBy?.name || prod.updatedByName || null,
-  deletedById: prod.deletedById || null,
-  deletedByName: prod.deletedBy?.name || prod.deletedByName || null,
-  deletedAt: prod.deletedAt || null,
-  createdAt: prod.createdAt,
-  updatedAt: prod.updatedAt,
-})
+const normalizeImages = (images, fallbackImage) => {
+  const candidates = []
+  if (Array.isArray(images)) candidates.push(...images)
+  if (typeof fallbackImage === 'string' && fallbackImage.trim()) {
+    candidates.unshift(fallbackImage.trim())
+  }
+  const unique = []
+  for (const src of candidates) {
+    if (typeof src === 'string' && src.trim() && !unique.includes(src.trim())) {
+      unique.push(src.trim())
+    }
+    if (unique.length >= 4) break
+  }
+  return unique
+}
+
+const formatProduct = (prod) => {
+  const images = normalizeImages(prod.images, prod.image)
+  return {
+    kind: 'eduwisata#product',
+    id: prod.id,
+    name: prod.name,
+    slug: prod.slug,
+    categoryId: prod.categoryId,
+    category: prod.category
+      ? {
+          id: prod.category.id,
+          name: prod.category.name,
+          slug: prod.category.slug,
+          type: resolveCategoryType(prod.category),
+          color: prod.category.color,
+        }
+      : null,
+    price: prod.price,
+    unit: prod.unit,
+    stock: prod.stock,
+    status: prod.status,
+    featured: prod.featured,
+    image: images[0] || prod.image || null,
+    images,
+    shortDescription: prod.shortDescription,
+    description: prod.description,
+    storageLocation: prod.storageLocation || null,
+    suitableFor: prod.suitableFor || null,
+    orchidAttribute: prod.orchidAttribute || null,
+    honeyAttribute: prod.honeyAttribute || null,
+    createdById: prod.createdById || null,
+    createdByName: prod.createdBy?.name || prod.createdByName || null,
+    updatedById: prod.updatedById || null,
+    updatedByName: prod.updatedBy?.name || prod.updatedByName || null,
+    deletedById: prod.deletedById || null,
+    deletedByName: prod.deletedBy?.name || prod.deletedByName || null,
+    deletedAt: prod.deletedAt || null,
+    createdAt: prod.createdAt,
+    updatedAt: prod.updatedAt,
+  }
+}
 
 const PRODUCT_INCLUDE = {
   category: true,
+  orchidAttribute: true,
+  honeyAttribute: true,
   createdBy: { select: { id: true, name: true } },
   updatedBy: { select: { id: true, name: true } },
   deletedBy: { select: { id: true, name: true } },
 }
 
-const ensureCategoryExistsIfProvided = async (categoryId) => {
-  if (!categoryId) return
-  const cat = await prisma.category.findUnique({ where: { id: categoryId } })
-  if (!cat) {
-    throw ApiError.badRequest('Kategori produk yang dipilih tidak ditemukan.', [
-      {
-        domain: 'validation',
-        reason: 'invalidCategory',
-        message: 'categoryId tidak valid.',
-        location: 'categoryId',
-        locationType: 'body',
-      },
-    ])
+const resolveCategoryAndValidateAttributes = async (
+  categoryId,
+  payload,
+  { existingProduct = null } = {},
+) => {
+  let category = null
+  if (categoryId) {
+    category = await prisma.category.findUnique({ where: { id: categoryId } })
+    if (!category) {
+      throw ApiError.badRequest('Kategori produk yang dipilih tidak ditemukan.', [
+        {
+          domain: 'validation',
+          reason: 'invalidCategory',
+          message: 'categoryId tidak valid.',
+          location: 'categoryId',
+          locationType: 'body',
+        },
+      ])
+    }
   }
+
+  const categoryType = resolveCategoryType(category)
+
+  if (payload.orchidAttribute && categoryType !== 'anggrek') {
+    throw ApiError.badRequest(
+      'Atribut spesifik anggrek hanya boleh diisi untuk kategori Anggrek.',
+      [{ reason: 'categoryMismatch', location: 'orchidAttribute', locationType: 'body' }],
+    )
+  }
+
+  if (payload.honeyAttribute && categoryType !== 'madu_lanceng') {
+    throw ApiError.badRequest(
+      'Atribut spesifik madu lanceng hanya boleh diisi untuk kategori Madu Lanceng.',
+      [{ reason: 'categoryMismatch', location: 'honeyAttribute', locationType: 'body' }],
+    )
+  }
+
+  const hasExistingOrchid = Boolean(existingProduct?.orchidAttribute)
+  const hasExistingHoney = Boolean(existingProduct?.honeyAttribute)
+
+  if (categoryType === 'anggrek' && !payload.orchidAttribute && !hasExistingOrchid) {
+    throw ApiError.badRequest(
+      'Atribut spesifikasi anggrek wajib dilengkapi untuk produk kategori Anggrek.',
+      [{ reason: 'requiredOrchidAttributes', location: 'orchidAttribute', locationType: 'body' }],
+    )
+  }
+
+  if (categoryType === 'madu_lanceng' && !payload.honeyAttribute && !hasExistingHoney) {
+    throw ApiError.badRequest(
+      'Atribut spesifikasi madu lanceng wajib dilengkapi untuk produk kategori Madu Lanceng.',
+      [{ reason: 'requiredHoneyAttributes', location: 'honeyAttribute', locationType: 'body' }],
+    )
+  }
+
+  return { category, categoryType }
 }
+
+const sanitizeOrchidData = (raw) => ({
+  localName: raw.localName,
+  scientificName: raw.scientificName || null,
+  orchidType: raw.orchidType,
+  flowerColor: raw.flowerColor,
+  flowerPattern: raw.flowerPattern,
+  growthStage: raw.growthStage,
+  bloomStatus: raw.bloomStatus,
+  potSize: raw.potSize,
+  careDifficulty: raw.careDifficulty,
+  lightRequirement: raw.lightRequirement,
+  careNotes: raw.careNotes || null,
+})
+
+const sanitizeHoneyData = (raw) => ({
+  beeSpecies: raw.beeSpecies,
+  nectarSource: raw.nectarSource,
+  color: raw.color,
+  taste: raw.taste,
+  packageVolumeMl: Number(raw.packageVolumeMl),
+  packageType: raw.packageType,
+  originLocation: raw.originLocation,
+  harvestDate: raw.harvestDate || null,
+  expiryDate: raw.expiryDate,
+  pirtNumber: raw.pirtNumber || null,
+  halalStatus: Boolean(raw.halalStatus),
+  usageNote: raw.usageNote || null,
+})
 
 export const listProducts = async ({
   page = 1,
@@ -67,6 +165,18 @@ export const listProducts = async ({
   categorySlug,
   status,
   featured,
+  minPrice,
+  maxPrice,
+  inStock,
+  flowerColor,
+  growthStage,
+  careDifficulty,
+  bloomStatus,
+  orchidType,
+  nectarSource,
+  packageVolumeMl,
+  taste,
+  halalStatus,
   sortBy = 'createdAt',
   sortOrder = 'desc',
   onlyDeleted = false,
@@ -81,6 +191,8 @@ export const listProducts = async ({
       { shortDescription: { contains: search, mode: 'insensitive' } },
       { description: { contains: search, mode: 'insensitive' } },
       { slug: { contains: search, mode: 'insensitive' } },
+      { orchidAttribute: { is: { localName: { contains: search, mode: 'insensitive' } } } },
+      { honeyAttribute: { is: { nectarSource: { contains: search, mode: 'insensitive' } } } },
     ]
   }
 
@@ -98,6 +210,37 @@ export const listProducts = async ({
 
   if (featured !== undefined) {
     where.featured = featured
+  }
+
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    where.price = {}
+    if (minPrice !== undefined) where.price.gte = minPrice
+    if (maxPrice !== undefined) where.price.lte = maxPrice
+  }
+
+  if (inStock === true) {
+    where.stock = { gt: 0 }
+  } else if (inStock === false) {
+    where.stock = { lte: 0 }
+  }
+
+  const orchidFilter = {}
+  if (flowerColor) orchidFilter.flowerColor = flowerColor
+  if (growthStage) orchidFilter.growthStage = growthStage
+  if (careDifficulty) orchidFilter.careDifficulty = careDifficulty
+  if (bloomStatus) orchidFilter.bloomStatus = bloomStatus
+  if (orchidType) orchidFilter.orchidType = orchidType
+  if (Object.keys(orchidFilter).length > 0) {
+    where.orchidAttribute = { is: orchidFilter }
+  }
+
+  const honeyFilter = {}
+  if (nectarSource) honeyFilter.nectarSource = { contains: nectarSource, mode: 'insensitive' }
+  if (packageVolumeMl !== undefined) honeyFilter.packageVolumeMl = packageVolumeMl
+  if (taste) honeyFilter.taste = taste
+  if (halalStatus !== undefined) honeyFilter.halalStatus = halalStatus
+  if (Object.keys(honeyFilter).length > 0) {
+    where.honeyAttribute = { is: honeyFilter }
   }
 
   const skip = (page - 1) * limit
@@ -143,32 +286,50 @@ export const getProductBySlug = async (slug, { activeOnly = false } = {}) => {
 }
 
 export const createProduct = async (payload, user) => {
-  await ensureCategoryExistsIfProvided(payload.categoryId)
+  const { categoryType } = await resolveCategoryAndValidateAttributes(payload.categoryId, payload)
 
   const finalSlug = slugify(payload.slug || payload.name)
   if (!finalSlug) {
     throw ApiError.badRequest('Slug produk tidak valid.')
   }
 
+  const cleanImages = normalizeImages(payload.images, payload.image)
   const actorName = user?.name || 'Admin Eduwisata'
+
+  const createData = {
+    name: payload.name,
+    slug: finalSlug,
+    categoryId: payload.categoryId || null,
+    price: payload.price ?? 0,
+    unit: payload.unit || (categoryType === 'anggrek' ? 'pot' : categoryType === 'madu_lanceng' ? 'botol' : 'paket'),
+    stock: payload.stock ?? 0,
+    status: payload.status || 'ACTIVE',
+    featured: Boolean(payload.featured),
+    image: cleanImages[0] ?? null,
+    images: cleanImages,
+    shortDescription: payload.shortDescription ?? null,
+    description: payload.description ?? null,
+    storageLocation: payload.storageLocation || null,
+    suitableFor: payload.suitableFor || null,
+    createdById: user?.id || null,
+    createdByName: actorName,
+    updatedById: user?.id || null,
+    updatedByName: actorName,
+  }
+
+  if (categoryType === 'anggrek' && payload.orchidAttribute) {
+    createData.orchidAttribute = {
+      create: sanitizeOrchidData(payload.orchidAttribute),
+    }
+  }
+  if (categoryType === 'madu_lanceng' && payload.honeyAttribute) {
+    createData.honeyAttribute = {
+      create: sanitizeHoneyData(payload.honeyAttribute),
+    }
+  }
+
   const created = await prisma.product.create({
-    data: {
-      name: payload.name,
-      slug: finalSlug,
-      categoryId: payload.categoryId || null,
-      price: payload.price ?? 0,
-      unit: payload.unit || 'paket',
-      stock: payload.stock ?? 0,
-      status: payload.status || 'ACTIVE',
-      featured: Boolean(payload.featured),
-      image: payload.image ?? null,
-      shortDescription: payload.shortDescription ?? null,
-      description: payload.description ?? null,
-      createdById: user?.id || null,
-      createdByName: actorName,
-      updatedById: user?.id || null,
-      updatedByName: actorName,
-    },
+    data: createData,
     include: PRODUCT_INCLUDE,
   })
 
@@ -184,14 +345,24 @@ export const createProduct = async (payload, user) => {
 }
 
 export const updateProduct = async (id, payload, user) => {
-  const existing = await prisma.product.findUnique({ where: { id } })
+  const existing = await prisma.product.findUnique({
+    where: { id },
+    include: {
+      category: true,
+      orchidAttribute: true,
+      honeyAttribute: true,
+    },
+  })
   if (!existing || existing.deletedAt) {
     throw ApiError.notFound('Produk tidak ditemukan.')
   }
 
-  if (payload.categoryId !== undefined) {
-    await ensureCategoryExistsIfProvided(payload.categoryId)
-  }
+  const targetCategoryId =
+    payload.categoryId !== undefined ? payload.categoryId : existing.categoryId
+
+  const { categoryType } = await resolveCategoryAndValidateAttributes(targetCategoryId, payload, {
+    existingProduct: existing,
+  })
 
   const data = {
     updatedById: user?.id || null,
@@ -211,9 +382,51 @@ export const updateProduct = async (id, payload, user) => {
   if (payload.stock !== undefined) data.stock = payload.stock
   if (payload.status !== undefined) data.status = payload.status
   if (payload.featured !== undefined) data.featured = payload.featured
-  if (payload.image !== undefined) data.image = payload.image
+
+  if (payload.images !== undefined || payload.image !== undefined) {
+    const cleanImages = normalizeImages(
+      payload.images !== undefined ? payload.images : existing.images,
+      payload.image !== undefined ? payload.image : undefined,
+    )
+    data.images = cleanImages
+    data.image = cleanImages[0] ?? null
+  }
+
   if (payload.shortDescription !== undefined) data.shortDescription = payload.shortDescription
   if (payload.description !== undefined) data.description = payload.description
+  if (payload.storageLocation !== undefined) data.storageLocation = payload.storageLocation || null
+  if (payload.suitableFor !== undefined) data.suitableFor = payload.suitableFor || null
+
+  if (categoryType === 'anggrek') {
+    if (payload.orchidAttribute) {
+      const orchidFields = sanitizeOrchidData(payload.orchidAttribute)
+      data.orchidAttribute = {
+        upsert: {
+          create: orchidFields,
+          update: orchidFields,
+        },
+      }
+    }
+    if (existing.honeyAttribute) {
+      data.honeyAttribute = { delete: true }
+    }
+  } else if (categoryType === 'madu_lanceng') {
+    if (payload.honeyAttribute) {
+      const honeyFields = sanitizeHoneyData(payload.honeyAttribute)
+      data.honeyAttribute = {
+        upsert: {
+          create: honeyFields,
+          update: honeyFields,
+        },
+      }
+    }
+    if (existing.orchidAttribute) {
+      data.orchidAttribute = { delete: true }
+    }
+  } else if (payload.categoryId !== undefined) {
+    if (existing.orchidAttribute) data.orchidAttribute = { delete: true }
+    if (existing.honeyAttribute) data.honeyAttribute = { delete: true }
+  }
 
   const updated = await prisma.product.update({
     where: { id },

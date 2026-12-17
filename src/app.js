@@ -13,6 +13,7 @@ import { GOOGLE_STATUS } from './constants/googleStatus.js'
 import { sendError, sendSuccess } from './utils/apiResponse.js'
 import { notFoundHandler } from './middlewares/notFound.js'
 import { errorHandler } from './middlewares/errorHandler.js'
+import * as instagramController from './controllers/instagram.controller.js'
 import apiV1Routes from './routes/index.js'
 import storeRoutes from './routes/store.routes.js'
 
@@ -25,14 +26,19 @@ app.use(
   }),
 )
 
-// CORS for eduwisata-dashboard and kkn landing page
+// CORS: batasi ke CLIENT_ORIGIN / CORS_ORIGINS jika diisi, jika kosong izinkan semua origin
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || env.corsOriginList.includes(origin)) {
-        return callback(null, true)
+      if (!origin) return callback(null, true)
+      if (env.clientOriginList.length > 0) {
+        const allowed = new Set([...env.clientOriginList, ...env.corsOriginList])
+        return callback(null, allowed.has(origin))
       }
-      return callback(null, false)
+      if (env.corsOriginList.length > 0) {
+        return callback(null, env.corsOriginList.includes(origin))
+      }
+      return callback(null, true)
     },
     credentials: true,
   }),
@@ -96,7 +102,9 @@ app.get('/', (req, res) => {
   )
 })
 
-// API v1 routes & public location maps endpoints
+// OAuth Instagram with Instagram Login routes & API endpoints
+app.get('/auth/instagram', instagramController.startInstagramOAuth)
+app.get('/auth/instagram/callback', instagramController.handleInstagramOAuthCallback)
 app.use('/api/v1', apiV1Routes)
 app.use('/api', storeRoutes)
 

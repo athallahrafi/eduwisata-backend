@@ -22,6 +22,79 @@ enum ArticleStatus {
   DRAFT
 }
 
+enum ProductCategoryType {
+  anggrek
+  madu_lanceng
+}
+
+enum OrchidType {
+  spesies
+  hibrida
+}
+
+enum FlowerColor {
+  putih
+  ungu
+  kuning
+  merah_muda
+  merah
+  oranye
+  hijau
+  multiwarna
+  lainnya
+}
+
+enum FlowerPattern {
+  polos
+  bintik
+  garis
+  gradasi
+}
+
+enum GrowthStage {
+  seedling
+  remaja
+  dewasa
+  siap_berbunga
+}
+
+enum BloomStatus {
+  berbunga
+  kuncup
+  belum_berbunga
+}
+
+enum CareDifficulty {
+  pemula
+  menengah
+  ahli
+}
+
+enum LightRequirement {
+  rendah
+  sedang
+  tinggi
+}
+
+enum HoneyColor {
+  kuning_bening
+  kuning_keemasan
+  cokelat
+  cokelat_tua
+}
+
+enum HoneyTaste {
+  asam_segar
+  manis_asam
+  manis
+}
+
+enum HoneyPackageType {
+  botol_kaca
+  botol_plastik
+  sachet
+}
+
 model User {
   id               String             @id @default(cuid())
   name             String             @db.VarChar(120)
@@ -50,44 +123,50 @@ model User {
 }
 
 model Category {
-  id          String    @id @default(cuid())
-  name        String    @unique @db.VarChar(120)
-  slug        String    @unique @db.VarChar(140)
-  color       String    @default("success") @db.VarChar(30)
-  description String?   @db.Text
+  id          String               @id @default(cuid())
+  name        String               @unique @db.VarChar(120)
+  slug        String               @unique @db.VarChar(140)
+  type        ProductCategoryType? @map("category_type")
+  color       String               @default("success") @db.VarChar(30)
+  description String?              @db.Text
   products    Product[]
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
 
   @@map("categories")
 }
 
 model Product {
-  id               String        @id @default(cuid())
-  name             String        @db.VarChar(180)
-  slug             String        @unique @db.VarChar(200)
-  categoryId       String?       @map("category_id")
-  category         Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  price            Int           @default(0)
-  unit             String        @default("paket") @db.VarChar(50)
-  stock            Int           @default(0)
-  status           ProductStatus @default(ACTIVE)
-  featured         Boolean       @default(false)
-  image            String?       @db.Text
-  shortDescription String?       @map("short_description") @db.VarChar(300)
-  description      String?       @db.Text
-  createdById      String?       @map("created_by_id")
-  createdByName    String?       @map("created_by_name") @db.VarChar(120)
-  createdBy        User?         @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedById      String?       @map("updated_by_id")
-  updatedByName    String?       @map("updated_by_name") @db.VarChar(120)
-  updatedBy        User?         @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  deletedById      String?       @map("deleted_by_id")
-  deletedByName    String?       @map("deleted_by_name") @db.VarChar(120)
-  deletedBy        User?         @relation("ProductDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
-  deletedAt        DateTime?     @map("deleted_at")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+  id               String               @id @default(cuid())
+  name             String               @db.VarChar(180)
+  slug             String               @unique @db.VarChar(200)
+  categoryId       String?              @map("category_id")
+  category         Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  price            Int                  @default(0)
+  unit             String               @default("paket") @db.VarChar(50)
+  stock            Int                  @default(0)
+  status           ProductStatus        @default(ACTIVE)
+  featured         Boolean              @default(false)
+  image            String?              @db.Text
+  images           Json?
+  shortDescription String?              @map("short_description") @db.VarChar(300)
+  description      String?              @db.Text
+  storageLocation  String?              @map("storage_location") @db.VarChar(160)
+  suitableFor      String?              @map("suitable_for") @db.VarChar(160)
+  orchidAttribute  OrchidAttribute?
+  honeyAttribute   HoneyAttribute?
+  createdById      String?              @map("created_by_id")
+  createdByName    String?              @map("created_by_name") @db.VarChar(120)
+  createdBy        User?                @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById      String?              @map("updated_by_id")
+  updatedByName    String?              @map("updated_by_name") @db.VarChar(120)
+  updatedBy        User?                @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  deletedById      String?              @map("deleted_by_id")
+  deletedByName    String?              @map("deleted_by_name") @db.VarChar(120)
+  deletedBy        User?                @relation("ProductDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  deletedAt        DateTime?            @map("deleted_at")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
 
   @@index([categoryId])
   @@index([status])
@@ -97,6 +176,54 @@ model Product {
   @@index([updatedById])
   @@index([deletedById])
   @@map("products")
+}
+
+model OrchidAttribute {
+  id               String           @id @default(cuid())
+  productId        String           @unique @map("product_id")
+  product          Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  localName        String           @map("local_name") @db.VarChar(120)
+  scientificName   String?          @map("scientific_name") @db.VarChar(160)
+  orchidType       OrchidType       @map("orchid_type")
+  flowerColor      FlowerColor      @map("flower_color")
+  flowerPattern    FlowerPattern    @map("flower_pattern")
+  growthStage      GrowthStage      @map("growth_stage")
+  bloomStatus      BloomStatus      @map("bloom_status")
+  potSize          String           @map("pot_size") @db.VarChar(60)
+  careDifficulty   CareDifficulty   @map("care_difficulty")
+  lightRequirement LightRequirement @map("light_requirement")
+  careNotes        String?          @map("care_notes") @db.Text
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([flowerColor])
+  @@index([growthStage])
+  @@index([careDifficulty])
+  @@map("orchid_attributes")
+}
+
+model HoneyAttribute {
+  id              String           @id @default(cuid())
+  productId       String           @unique @map("product_id")
+  product         Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  beeSpecies      String           @map("bee_species") @db.VarChar(120)
+  nectarSource    String           @map("nectar_source") @db.VarChar(120)
+  color           HoneyColor
+  taste           HoneyTaste
+  packageVolumeMl Int              @map("package_volume_ml")
+  packageType     HoneyPackageType @map("package_type")
+  originLocation  String           @map("origin_location") @db.VarChar(160)
+  harvestDate     DateTime?        @map("harvest_date")
+  expiryDate      DateTime         @map("expiry_date")
+  pirtNumber      String?          @map("pirt_number") @db.VarChar(80)
+  halalStatus     Boolean          @default(false) @map("halal_status")
+  usageNote       String?          @map("usage_note") @db.Text
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@index([nectarSource])
+  @@index([packageVolumeMl])
+  @@map("honey_attributes")
 }
 
 model Article {

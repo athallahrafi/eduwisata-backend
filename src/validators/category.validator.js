@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CATEGORY_TYPES } from '../constants/productAttributeOptions.js'
 
 const ALLOWED_COLORS = ['success', 'primary', 'warning', 'info', 'danger', 'secondary']
 
@@ -20,6 +21,7 @@ export const createCategorySchema = {
   body: z.object({
     name: z.string().trim().min(2, 'Nama kategori minimal 2 karakter').max(120),
     slug: z.string().trim().max(140).optional(),
+    type: z.enum(CATEGORY_TYPES).optional().nullable(),
     color: z.enum(ALLOWED_COLORS).default('success'),
     description: z.string().trim().max(2000).optional().nullable(),
   }),
@@ -31,6 +33,7 @@ export const updateCategorySchema = {
     .object({
       name: z.string().trim().min(2, 'Nama kategori minimal 2 karakter').max(120).optional(),
       slug: z.string().trim().max(140).optional(),
+      type: z.enum(CATEGORY_TYPES).optional().nullable(),
       color: z.enum(ALLOWED_COLORS).optional(),
       description: z.string().trim().max(2000).optional().nullable(),
     })

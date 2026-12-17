@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma.js'
+import { resolveCategoryType } from '../constants/productAttributeOptions.js'
 import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
 import { recordActivity } from './notification.service.js'
@@ -8,6 +9,7 @@ const formatCategory = (cat) => ({
   id: cat.id,
   name: cat.name,
   slug: cat.slug,
+  type: resolveCategoryType(cat),
   color: cat.color,
   description: cat.description,
   productCount: cat._count?.products ?? 0,
@@ -67,7 +69,7 @@ export const getCategoryById = async (id) => {
   return formatCategory(category)
 }
 
-export const createCategory = async ({ name, slug, color, description }, user) => {
+export const createCategory = async ({ name, slug, type, color, description }, user) => {
   const finalSlug = slugify(slug || name)
   if (!finalSlug) {
     throw ApiError.badRequest('Slug kategori tidak valid.')
@@ -77,6 +79,7 @@ export const createCategory = async ({ name, slug, color, description }, user) =
     data: {
       name,
       slug: finalSlug,
+      type: type || resolveCategoryType({ slug: finalSlug }),
       color: color || 'success',
       description: description ?? null,
     },
@@ -111,6 +114,7 @@ export const updateCategory = async (id, payload, user) => {
     }
     data.slug = computed
   }
+  if (payload.type !== undefined) data.type = payload.type || null
   if (payload.color !== undefined) data.color = payload.color
   if (payload.description !== undefined) data.description = payload.description
 

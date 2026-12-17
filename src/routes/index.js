@@ -8,6 +8,9 @@ import articleRoutes from './article.routes.js'
 import testimonialRoutes from './testimonial.routes.js'
 import pageTextRoutes from './pageText.routes.js'
 import appearanceRoutes from './appearance.routes.js'
+import partnerRoutes from './partner.routes.js'
+import instagramRoutes from './instagram.routes.js'
+import footerSocialRoutes from './footerSocial.routes.js'
 import dashboardRoutes from './dashboard.routes.js'
 import uploadRoutes from './upload.routes.js'
 import publicRoutes from './public.routes.js'
@@ -56,6 +59,9 @@ router.use('/articles', articleRoutes)
 router.use('/testimonials', testimonialRoutes)
 router.use('/page-texts', pageTextRoutes)
 router.use('/appearance', appearanceRoutes)
+router.use('/partners', partnerRoutes)
+router.use('/instagram', instagramRoutes)
+router.use('/footer-socials', footerSocialRoutes)
 router.use('/uploads', uploadRoutes)
 router.use('/public', publicRoutes)
 

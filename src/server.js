@@ -1,10 +1,12 @@
 import app from './app.js'
 import { env } from './config/env.js'
 import { prisma } from './config/prisma.js'
+import { initInstagramAutoRefresh } from './services/instagram.service.js'
 
 const server = app.listen(env.PORT, () => {
   console.log(`Eduwisata API berjalan di http://localhost:${env.PORT}`)
   console.log(`Swagger Docs tersedia di http://localhost:${env.PORT}/api-docs`)
+  initInstagramAutoRefresh()
 })
 
 const shutdown = async (signal) => {

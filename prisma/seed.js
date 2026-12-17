@@ -19,139 +19,227 @@ async function main() {
     },
   })
 
+  // Hapus data kategori & produk lama (mulai dari 0 untuk 2 kategori: Anggrek & Madu Lanceng)
+  await prisma.orchidAttribute.deleteMany({})
+  await prisma.honeyAttribute.deleteMany({})
+  await prisma.product.deleteMany({})
+  await prisma.category.deleteMany({})
+
   const categoriesData = [
     {
-      name: 'Paket Eduwisata',
-      slug: 'paket-eduwisata',
+      name: 'Anggrek',
+      slug: 'anggrek',
+      type: 'anggrek',
       color: 'success',
       description:
-        'Paket kunjungan wisata edukasi alam, pertanian, dan budaya desa untuk sekolah maupun keluarga.',
+        'Koleksi anggrek spesies dan hibrida hasil budidaya kebun Eduwisata Belik Ayu.',
     },
     {
-      name: 'Produk UMKM',
-      slug: 'produk-umkm',
-      color: 'primary',
-      description: 'Produk olahan lokal warga desa berupa minuman herbal, madu, dan kerajinan tangan.',
-    },
-    {
-      name: 'Kuliner Tradisional',
-      slug: 'kuliner-tradisional',
+      name: 'Madu Lanceng',
+      slug: 'madu-lanceng',
+      type: 'madu_lanceng',
       color: 'warning',
-      description: 'Sajian kuliner khas pedesaan berbahan alami dari kebun masyarakat setempat.',
-    },
-    {
-      name: 'Workshop & Pelatihan',
-      slug: 'workshop-pelatihan',
-      color: 'info',
       description:
-        'Kelas praktik langsung membatik ecoprint, pembuatan kompos, dan budidaya hidroponik.',
+        'Madu murni lebah tanpa sengat (klanceng/kelulut) panen lokal Eduwisata Belik Ayu.',
     },
   ]
 
   const categoryBySlug = {}
   for (const cat of categoriesData) {
-    const record = await prisma.category.upsert({
-      where: { slug: cat.slug },
-      update: {
-        name: cat.name,
-        color: cat.color,
-        description: cat.description,
-      },
-      create: cat,
-    })
+    const record = await prisma.category.create({ data: cat })
     categoryBySlug[cat.slug] = record
   }
 
+  // Minimal 3 produk Anggrek dan 2 produk Madu Lanceng sebagai [Data Contoh]
   const productsData = [
     {
-      name: 'Paket Edukasi Tanam Padi & Outbound',
-      slug: 'paket-edukasi-tanam-padi-outbound',
-      categoryId: categoryBySlug['paket-eduwisata'].id,
-      price: 45000,
-      unit: 'orang',
-      stock: 100,
+      name: 'Anggrek Bulan Putih (Contoh)',
+      slug: 'contoh-anggrek-bulan-putih',
+      categoryId: categoryBySlug.anggrek.id,
+      price: 125000,
+      unit: 'pot',
+      stock: 18,
       status: 'ACTIVE',
       featured: true,
-      image: 'https://placehold.co/600x360/198754/ffffff?text=Tanam+Padi+%26+Outbound',
+      image: 'https://placehold.co/600x600/2d4f3c/ffffff?text=Anggrek+Bulan+Putih',
+      images: [
+        'https://placehold.co/600x600/2d4f3c/ffffff?text=Anggrek+Bulan+Putih',
+        'https://placehold.co/600x600/8c4a7e/ffffff?text=Detail+Kelopak+Bulan',
+      ],
       shortDescription:
-        'Pengalaman belajar menanam padi di sawah tradisional lengkap dengan pemandu lokal dan permainan outbound.',
+        '[Data Contoh] Anggrek bulan kelopak putih bersih siap pajang untuk pemula di teras teduh.',
       description:
-        'Paket edukasi sehari penuh yang dirancang untuk pelajar SD/SMP maupun keluarga. Peserta akan diajak mengenal proses bertani ramah lingkungan, menanam bibit padi secara langsung, serta menikmati permainan ketangkasan air di kawasan Belik Ayu.',
+        '[Data Contoh] Anggrek Bulan (*Phalaenopsis amabilis*) berdaun tebal dan tangkai bunga kokoh. Cocok dirawat di area terang tidak langsung dengan sirkulasi udara baik.',
+      storageLocation: 'Teras Teduh (Terang Tidak Langsung)',
+      suitableFor: 'Hiasan Rumah & Koleksi Pemula',
+      orchidAttribute: {
+        create: {
+          localName: 'Anggrek Bulan Putih',
+          scientificName: 'Phalaenopsis amabilis',
+          orchidType: 'spesies',
+          flowerColor: 'putih',
+          flowerPattern: 'polos',
+          growthStage: 'dewasa',
+          bloomStatus: 'berbunga',
+          potSize: 'Pot 12 cm',
+          careDifficulty: 'pemula',
+          lightRequirement: 'sedang',
+          careNotes: 'Siram akar 2–3 kali seminggu saat media moss mulai mengering.',
+        },
+      },
     },
     {
-      name: 'Jamu Kunyit Asam Belik Ayu',
-      slug: 'jamu-kunyit-asam-belik-ayu',
-      categoryId: categoryBySlug['produk-umkm'].id,
-      price: 15000,
-      unit: 'botol 350ml',
-      stock: 48,
+      name: 'Anggrek Dendrobium Ungu Keriting (Contoh)',
+      slug: 'contoh-anggrek-dendrobium-ungu-keriting',
+      categoryId: categoryBySlug.anggrek.id,
+      price: 95000,
+      unit: 'pot',
+      stock: 24,
       status: 'ACTIVE',
       featured: true,
-      image: 'https://placehold.co/600x360/d97706/ffffff?text=Jamu+Kunyit+Asam',
+      image: 'https://placehold.co/600x600/8c4a7e/ffffff?text=Dendrobium+Ungu',
+      images: [
+        'https://placehold.co/600x600/8c4a7e/ffffff?text=Dendrobium+Ungu',
+        'https://placehold.co/600x600/2d4f3c/ffffff?text=Tangkai+Kuncup',
+      ],
       shortDescription:
-        'Minuman herbal segar olahan ibu-ibu PKK menggunakan rimpang kunyit pilihan tanpa bahan pengawet.',
+        '[Data Contoh] Dendrobium kelopak keriting warna ungu pekat dalam kondisi spike kuncup.',
       description:
-        'Diproses secara higienis dari kunyit segar hasil kebun warga, dipadukan dengan asam jawa dan gula aren murni. Cocok sebagai oleh-oleh sehat khas Eduwisata Belik Ayu.',
+        '[Data Contoh] Koleksi Dendrobium adaptif cuaca tropis dataran rendah hingga menengah, menyukai cahaya pagi yang cukup dengan media arang kayu.',
+      storageLocation: 'Area Ternaung Paranet 50–65%',
+      suitableFor: 'Hiasan Teras & Koleksi',
+      orchidAttribute: {
+        create: {
+          localName: 'Anggrek Larat / Dendrobium Ungu',
+          scientificName: 'Dendrobium sp.',
+          orchidType: 'hibrida',
+          flowerColor: 'ungu',
+          flowerPattern: 'gradasi',
+          growthStage: 'siap_berbunga',
+          bloomStatus: 'kuncup',
+          potSize: 'Pot 15 cm',
+          careDifficulty: 'menengah',
+          lightRequirement: 'tinggi',
+          careNotes: 'Tempatkan di area ternaung paranet 50–65% dan pupuk seminggu sekali.',
+        },
+      },
     },
     {
-      name: 'Workshop Membatik Ecoprint Daun Lokal',
-      slug: 'workshop-membatik-ecoprint-daun-lokal',
-      categoryId: categoryBySlug['workshop-pelatihan'].id,
-      price: 75000,
-      unit: 'peserta',
+      name: 'Anggrek Cattleya Kuning Emas (Contoh)',
+      slug: 'contoh-anggrek-cattleya-kuning-emas',
+      categoryId: categoryBySlug.anggrek.id,
+      price: 110000,
+      unit: 'pot',
+      stock: 12,
+      status: 'ACTIVE',
+      featured: false,
+      image: 'https://placehold.co/600x600/d98e04/ffffff?text=Cattleya+Kuning',
+      images: ['https://placehold.co/600x600/d98e04/ffffff?text=Cattleya+Kuning'],
+      shortDescription:
+        '[Data Contoh] Tanaman remaja Cattleya dengan umbi semu sehat dan daun hijau segar.',
+      description:
+        '[Data Contoh] Anggrek Cattleya usia remaja hasil aklimatisasi kebun. Membutuhkan media kasar cepat tiris agar akar tidak lembap berlebihan.',
+      storageLocation: 'Area Terang Sirkulasi Udara Baik',
+      suitableFor: 'Koleksi Pecinta Anggrek',
+      orchidAttribute: {
+        create: {
+          localName: 'Anggrek Cattleya Kuning',
+          scientificName: 'Cattleya hybrid',
+          orchidType: 'hibrida',
+          flowerColor: 'kuning',
+          flowerPattern: 'gradasi',
+          growthStage: 'remaja',
+          bloomStatus: 'belum_berbunga',
+          potSize: 'Pot 10 cm',
+          careDifficulty: 'menengah',
+          lightRequirement: 'sedang',
+          careNotes: 'Gunakan media pakis cacah atau kulit pinus yang cepat mengalirkan air.',
+        },
+      },
+    },
+    {
+      name: 'Madu Lanceng Multiflora 250 ml (Contoh)',
+      slug: 'contoh-madu-lanceng-multiflora-250ml',
+      categoryId: categoryBySlug['madu-lanceng'].id,
+      price: 85000,
+      unit: 'botol kaca 250 ml',
       stock: 30,
       status: 'ACTIVE',
       featured: true,
-      image: 'https://placehold.co/600x360/0284c7/ffffff?text=Workshop+Ecoprint',
+      image: 'https://placehold.co/600x600/b45309/ffffff?text=Madu+Lanceng+250ml',
+      images: [
+        'https://placehold.co/600x600/b45309/ffffff?text=Madu+Lanceng+250ml',
+        'https://placehold.co/600x600/2d4f3c/ffffff?text=Kemasan+Botol+Kaca',
+      ],
       shortDescription:
-        'Pelatihan mencetak motif daun alami di atas kain katun ramah lingkungan yang dapat dibawa pulang.',
+        '[Data Contoh] Madu klanceng multiflora rasa asam segar khas lebah tanpa sengat.',
       description:
-        'Peserta mempelajari teknik pemilihan daun, proses mordanting, hingga teknik pounding dan pengukusan warna alami. Sudah termasuk kain totebag atau syal katun siap pakai.',
+        '[Data Contoh] Dipanen langsung dari stup koloni lebah tanpa sengat di pekarangan kebun Eduwisata Belik Ayu tanpa pemanasan atau tambahan gula.',
+      storageLocation: 'Suhu Ruang Sejuk (Hindari Sinar Langsung)',
+      suitableFor: 'Konsumsi Harian',
+      honeyAttribute: {
+        create: {
+          beeSpecies: 'Heterotrigona itama',
+          nectarSource: 'Multiflora Kelengkeng & Kopi',
+          color: 'cokelat',
+          taste: 'asam_segar',
+          packageVolumeMl: 250,
+          packageType: 'botol_kaca',
+          originLocation: 'Kebun Belik Ayu, Gunungkidul',
+          harvestDate: new Date('2026-11-15T00:00:00.000Z'),
+          expiryDate: new Date('2028-11-15T00:00:00.000Z'),
+          pirtNumber: 'P-IRT 2093403010001-29 (Contoh)',
+          halalStatus: true,
+          usageNote:
+            'Konsumsi 1–2 sendok teh per hari atau campur air dingin/hangat kuku. Tidak diberikan kepada bayi di bawah usia 1 tahun.',
+        },
+      },
     },
     {
-      name: 'Paket Kuliner Nasi Liwet Daun Pisang',
-      slug: 'paket-kuliner-nasi-liwet-daun-pisang',
-      categoryId: categoryBySlug['kuliner-tradisional'].id,
-      price: 30000,
-      unit: 'porsi',
-      stock: 60,
+      name: 'Madu Lanceng Kaliandra 150 ml (Contoh)',
+      slug: 'contoh-madu-lanceng-kaliandra-150ml',
+      categoryId: categoryBySlug['madu-lanceng'].id,
+      price: 55000,
+      unit: 'botol 150 ml',
+      stock: 40,
       status: 'ACTIVE',
       featured: false,
-      image: 'https://placehold.co/600x360/15803d/ffffff?text=Nasi+Liwet+Tradisional',
+      image: 'https://placehold.co/600x600/d97706/ffffff?text=Madu+Kaliandra+150ml',
+      images: ['https://placehold.co/600x600/d97706/ffffff?text=Madu+Kaliandra+150ml'],
       shortDescription:
-        'Sajian makan siang tradisional dengan nasi liwet gurih, ayam kampung panggang, urap sayur, dan sambal terasi.',
+        '[Data Contoh] Kemasan praktis 150 ml madu klanceng nektar bunga kaliandra manis asam.',
       description:
-        'Disajikan hangat di pendopo utama dengan pemandangan sawah. Bisa dipesan untuk rombongan kunjungan maupun wisatawan keluarga.',
-    },
-    {
-      name: 'Keranjang Anyaman Bambu Serbaguna',
-      slug: 'keranjang-anyaman-bambu-serbaguna',
-      categoryId: categoryBySlug['produk-umkm'].id,
-      price: 40000,
-      unit: 'pcs',
-      stock: 20,
-      status: 'DRAFT',
-      featured: false,
-      image: 'https://placehold.co/600x360/6d28d9/ffffff?text=Anyaman+Bambu',
-      shortDescription:
-        'Kerajinan anyaman bambu buatan pengrajin lokal yang kuat, estetik, dan ramah lingkungan.',
-      description:
-        'Terbuat dari bambu pilihan yang telah dikeringkan dan dianyam rapi oleh pengrajin desa. Ideal untuk wadah hampers oleh-oleh maupun dekorasi rumah.',
+        '[Data Contoh] Madu lanceng dari koloni Tetragonula laeviceps dengan karakter aroma bunga kaliandra ringan dalam kemasan botol praktis.',
+      storageLocation: 'Suhu Ruang Sejuk & Tertutup Rapat',
+      suitableFor: 'Konsumsi Harian & Oleh-oleh',
+      honeyAttribute: {
+        create: {
+          beeSpecies: 'Tetragonula laeviceps',
+          nectarSource: 'Bunga Kaliandra',
+          color: 'kuning_keemasan',
+          taste: 'manis_asam',
+          packageVolumeMl: 150,
+          packageType: 'botol_plastik',
+          originLocation: 'Kebun Belik Ayu, Gunungkidul',
+          harvestDate: new Date('2026-12-01T00:00:00.000Z'),
+          expiryDate: new Date('2028-12-01T00:00:00.000Z'),
+          pirtNumber: 'P-IRT 2093403010002-29 (Contoh)',
+          halalStatus: true,
+          usageNote:
+            'Simpan tertutup rapat pada suhu ruang dan hindari sinar matahari langsung. Tidak untuk bayi di bawah 1 tahun.',
+        },
+      },
     },
   ]
 
   for (const prod of productsData) {
-    await prisma.product.upsert({
-      where: { slug: prod.slug },
-      update: {
+    await prisma.product.create({
+      data: {
         ...prod,
         createdById: admin.id,
         createdByName: admin.name,
-      },
-      create: {
-        ...prod,
-        createdById: admin.id,
-        createdByName: admin.name,
+        updatedById: admin.id,
+        updatedByName: admin.name,
       },
     })
   }

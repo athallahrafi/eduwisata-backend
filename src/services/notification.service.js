@@ -14,6 +14,9 @@ const ENTITY_LABEL = {
   TESTIMONIAL: 'testimoni',
   PAGE_TEXT: 'teks halaman',
   APPEARANCE: 'tampilan',
+  PARTNER: 'mitra',
+  INSTAGRAM: 'galeri Instagram',
+  FOOTER_SOCIAL: 'sosial media footer',
   USER: 'pengguna',
 }
 

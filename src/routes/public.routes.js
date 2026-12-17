@@ -6,6 +6,8 @@ import * as productController from '../controllers/product.controller.js'
 import * as testimonialController from '../controllers/testimonial.controller.js'
 import * as pageTextController from '../controllers/pageText.controller.js'
 import * as appearanceController from '../controllers/appearance.controller.js'
+import * as partnerController from '../controllers/partner.controller.js'
+import * as footerSocialController from '../controllers/footerSocial.controller.js'
 import { validate } from '../middlewares/validate.js'
 import { articleSlugParamSchema, listArticlesSchema } from '../validators/article.validator.js'
 import { listCategoriesSchema } from '../validators/category.validator.js'
@@ -175,5 +177,29 @@ router.get('/page-texts', pageTextController.getPublicPageTexts)
  *         description: Data carousel dan sampul halaman publik
  */
 router.get('/appearance', appearanceController.getPublicAppearance)
+
+/**
+ * @swagger
+ * /api/v1/public/partners:
+ *   get:
+ *     summary: Ambil daftar mitra aktif dan program kerja sama CSR untuk halaman /kemitraan
+ *     tags: [Public Landing Page]
+ *     responses:
+ *       200:
+ *         description: Daftar mitra aktif
+ */
+router.get('/partners', partnerController.listPublicPartners)
+
+/**
+ * @swagger
+ * /api/v1/public/footer-socials:
+ *   get:
+ *     summary: Ambil daftar akun sosial media aktif untuk footer eduwisata-page
+ *     tags: [Public Landing Page]
+ *     responses:
+ *       200:
+ *         description: Daftar username sosial media aktif di footer
+ */
+router.get('/footer-socials', footerSocialController.getPublicFooterSocials)
 
 export default router

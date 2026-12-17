@@ -21,11 +21,13 @@ after(async () => {
 })
 
 describe('Stores Maps API (/api/health, /api/stores)', () => {
-  it('GET /api/health returns { ok: true }', async () => {
+  it('GET /api/health returns ok: true with Instagram connection status', async () => {
     const res = await fetch(`${baseUrl}/api/health`)
     const json = await res.json()
     assert.equal(res.status, 200)
-    assert.deepEqual(json, { ok: true })
+    assert.equal(json.ok, true)
+    assert.equal(typeof json.instagramConnected, 'boolean')
+    assert.equal(typeof json.oauthConfigured, 'boolean')
   })
 
   it('GET /api/stores returns single Eduwisata location without mitra/type schema and supports city, q filters', async () => {
