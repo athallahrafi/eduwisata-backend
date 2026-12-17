@@ -30,19 +30,23 @@ const requiredDateSchema = z
     message: 'Format tanggal kedaluwarsa tidak valid.',
   })
 
-export const orchidAttributeSchema = z.object({
-  localName: z.string().trim().min(2, 'Nama umum anggrek minimal 2 karakter').max(120),
-  scientificName: z.string().trim().max(160).optional().nullable(),
-  orchidType: z.enum(ORCHID_TYPES, { message: 'Tipe anggrek tidak valid.' }),
-  flowerColor: z.enum(FLOWER_COLORS, { message: 'Warna bunga anggrek tidak valid.' }),
-  flowerPattern: z.enum(FLOWER_PATTERNS, { message: 'Corak bunga anggrek tidak valid.' }),
-  growthStage: z.enum(GROWTH_STAGES, { message: 'Fase pertumbuhan anggrek tidak valid.' }),
-  bloomStatus: z.enum(BLOOM_STATUSES, { message: 'Status mekar anggrek tidak valid.' }),
-  potSize: z.string().trim().min(1, 'Ukuran pot wajib diisi').max(60),
-  careDifficulty: z.enum(CARE_DIFFICULTIES, { message: 'Tingkat kesulitan perawatan tidak valid.' }),
-  lightRequirement: z.enum(LIGHT_REQUIREMENTS, { message: 'Kebutuhan cahaya tidak valid.' }),
-  careNotes: z.string().trim().max(2000).optional().nullable(),
-})
+export const orchidAttributeSchema = z
+  .object({
+    localName: z.string().trim().min(2, 'Nama umum anggrek minimal 2 karakter').max(120),
+    scientificName: z.string().trim().max(160).optional().nullable(),
+    orchidType: z.enum(ORCHID_TYPES, { message: 'Tipe anggrek tidak valid.' }),
+    flowerColor: z.enum(FLOWER_COLORS, { message: 'Warna bunga anggrek tidak valid.' }),
+    flowerPattern: z.enum(FLOWER_PATTERNS, { message: 'Corak bunga anggrek tidak valid.' }),
+    growthStage: z.enum(GROWTH_STAGES, { message: 'Fase pertumbuhan anggrek tidak valid.' }),
+    bloomStatus: z.enum(BLOOM_STATUSES, { message: 'Status mekar anggrek tidak valid.' }),
+    potSize: z.string().trim().min(1, 'Ukuran pot wajib diisi').max(60),
+    careDifficulty: z.enum(CARE_DIFFICULTIES, {
+      message: 'Tingkat kesulitan perawatan tidak valid.',
+    }),
+    lightRequirement: z.enum(LIGHT_REQUIREMENTS, { message: 'Kebutuhan cahaya tidak valid.' }),
+    careNotes: z.string().trim().max(2000).optional().nullable(),
+  })
+  .strict()
 
 export const honeyAttributeSchema = z
   .object({
@@ -63,6 +67,7 @@ export const honeyAttributeSchema = z
     halalStatus: z.boolean().default(false),
     usageNote: z.string().trim().max(2000).optional().nullable(),
   })
+  .strict()
   .refine(
     (data) => !data.harvestDate || data.expiryDate.getTime() >= data.harvestDate.getTime(),
     {
@@ -72,7 +77,7 @@ export const honeyAttributeSchema = z
   )
 
 const imagesArraySchema = z
-  .array(z.string().trim().min(1, 'URL foto tidak boleh kosong'))
+  .array(z.string().trim().min(1, 'URL foto tidak boleh kosong').max(2000))
   .max(4, 'Maksimal 4 foto per produk')
   .optional()
   .nullable()
@@ -129,24 +134,26 @@ export const productSlugParamSchema = {
 }
 
 export const createProductSchema = {
-  body: z.object({
-    name: z.string().trim().min(2, 'Nama produk minimal 2 karakter').max(180),
-    slug: z.string().trim().max(200).optional(),
-    categoryId: z.string().trim().optional().nullable(),
-    price: z.coerce.number().int().min(0, 'Harga tidak boleh negatif').default(0),
-    unit: z.string().trim().min(1, 'Satuan wajib diisi').max(50).default('paket'),
-    stock: z.coerce.number().int().min(0, 'Stok tidak boleh negatif').default(0),
-    status: z.enum(['ACTIVE', 'DRAFT']).default('ACTIVE'),
-    featured: z.boolean().default(false),
-    image: z.string().trim().optional().nullable(),
-    images: imagesArraySchema,
-    shortDescription: z.string().trim().max(300).optional().nullable(),
-    description: z.string().trim().max(10000).optional().nullable(),
-    storageLocation: z.string().trim().max(160).optional().nullable(),
-    suitableFor: z.string().trim().max(160).optional().nullable(),
-    orchidAttribute: orchidAttributeSchema.optional().nullable(),
-    honeyAttribute: honeyAttributeSchema.optional().nullable(),
-  }),
+  body: z
+    .object({
+      name: z.string().trim().min(2, 'Nama produk minimal 2 karakter').max(180),
+      slug: z.string().trim().max(200).optional(),
+      categoryId: z.string().trim().optional().nullable(),
+      price: z.coerce.number().int().min(0, 'Harga tidak boleh negatif').default(0),
+      unit: z.string().trim().min(1, 'Satuan wajib diisi').max(50).default('paket'),
+      stock: z.coerce.number().int().min(0, 'Stok tidak boleh negatif').default(0),
+      status: z.enum(['ACTIVE', 'DRAFT']).default('ACTIVE'),
+      featured: z.boolean().default(false),
+      image: z.string().trim().max(2000).optional().nullable(),
+      images: imagesArraySchema,
+      shortDescription: z.string().trim().max(300).optional().nullable(),
+      description: z.string().trim().max(10000).optional().nullable(),
+      storageLocation: z.string().trim().max(160).optional().nullable(),
+      suitableFor: z.string().trim().max(160).optional().nullable(),
+      orchidAttribute: orchidAttributeSchema.optional().nullable(),
+      honeyAttribute: honeyAttributeSchema.optional().nullable(),
+    })
+    .strict(),
 }
 
 export const updateProductSchema = {
@@ -161,7 +168,7 @@ export const updateProductSchema = {
       stock: z.coerce.number().int().min(0, 'Stok tidak boleh negatif').optional(),
       status: z.enum(['ACTIVE', 'DRAFT']).optional(),
       featured: z.boolean().optional(),
-      image: z.string().trim().optional().nullable(),
+      image: z.string().trim().max(2000).optional().nullable(),
       images: imagesArraySchema,
       shortDescription: z.string().trim().max(300).optional().nullable(),
       description: z.string().trim().max(10000).optional().nullable(),
@@ -170,6 +177,7 @@ export const updateProductSchema = {
       orchidAttribute: orchidAttributeSchema.optional().nullable(),
       honeyAttribute: honeyAttributeSchema.optional().nullable(),
     })
+    .strict()
     .refine((data) => Object.keys(data).length > 0, {
       message: 'Minimal satu field harus diubah.',
     }),
@@ -182,6 +190,7 @@ export const updateProductFlagsSchema = {
       status: z.enum(['ACTIVE', 'DRAFT']).optional(),
       featured: z.boolean().optional(),
     })
+    .strict()
     .refine((data) => data.status !== undefined || data.featured !== undefined, {
       message: 'Sertakan status atau featured yang ingin diperbarui.',
     }),

@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit'
 import swaggerUi from 'swagger-ui-express'
 
 import { env } from './config/env.js'
+import { prisma } from './config/prisma.js'
 import { swaggerSpec } from './config/swagger.js'
 import { GOOGLE_STATUS } from './constants/googleStatus.js'
 import { sendError, sendSuccess } from './utils/apiResponse.js'
@@ -19,6 +20,9 @@ import storeRoutes from './routes/store.routes.js'
 
 const app = express()
 
+// Trust 1 reverse proxy hop (Render/Nginx) so req.ip & rate limiters reflect real client IP
+app.set('trust proxy', 1)
+
 // Security headers (allow cross-origin image loading for frontend apps)
 app.use(
   helmet({
@@ -26,17 +30,17 @@ app.use(
   }),
 )
 
-// CORS: batasi ke CLIENT_ORIGIN / CORS_ORIGINS jika diisi, jika kosong izinkan semua origin
+// CORS: batasi ke CLIENT_ORIGIN / CORS_ORIGINS; fail-closed di production jika kosong
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true)
-      if (env.clientOriginList.length > 0) {
+      if (env.clientOriginList.length > 0 || env.corsOriginList.length > 0) {
         const allowed = new Set([...env.clientOriginList, ...env.corsOriginList])
         return callback(null, allowed.has(origin))
       }
-      if (env.corsOriginList.length > 0) {
-        return callback(null, env.corsOriginList.includes(origin))
+      if (env.NODE_ENV === 'production') {
+        return callback(null, false)
       }
       return callback(null, true)
     },
@@ -70,22 +74,51 @@ const limiter = rateLimit({
 })
 app.use('/api', limiter)
 
-// Static uploaded media files
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')))
-
-// Swagger OpenAPI documentation
-app.get('/api-docs.json', (req, res) => {
-  res.setHeader('Content-Type', 'application/json')
-  res.send(swaggerSpec)
+// Shallow health check (Render healthCheckPath) & DB readiness probe
+app.get('/health', (_req, res) => res.status(200).send('ok'))
+app.get('/ready', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`
+    return res.status(200).send('ready')
+  } catch {
+    return res.status(503).send('db unavailable')
+  }
 })
-app.use(
-  '/api-docs',
-  swaggerUi.serve,
-  swaggerUi.setup(swaggerSpec, {
-    explorer: true,
-    customSiteTitle: 'Eduwisata Belik Ayu API Docs',
-  }),
-)
+
+// Static uploaded media files (local driver only; production uses Supabase Storage)
+if (env.STORAGE_DRIVER === 'local') {
+  const staticMediaOptions = {
+    index: false,
+    dotfiles: 'deny',
+    maxAge: '1d',
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+    },
+  }
+  app.use(
+    '/media',
+    express.static(path.resolve(process.cwd(), env.STORAGE_LOCAL_ROOT, 'public'), staticMediaOptions),
+  )
+  app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads'), staticMediaOptions))
+}
+
+// Swagger OpenAPI documentation (disabled in production or when ENABLE_DOCS=false)
+const docsEnabled =
+  env.ENABLE_DOCS === 'true' || (env.NODE_ENV !== 'production' && env.ENABLE_DOCS !== 'false')
+if (docsEnabled) {
+  app.get('/api-docs.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    res.send(swaggerSpec)
+  })
+  app.use(
+    '/api-docs',
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec, {
+      explorer: true,
+      customSiteTitle: 'Eduwisata Belik Ayu API Docs',
+    }),
+  )
+}
 
 // Root API welcome
 app.get('/', (req, res) => {
@@ -95,15 +128,16 @@ app.get('/', (req, res) => {
       kind: 'eduwisata#apiInfo',
       name: 'Eduwisata Belik Ayu REST API',
       version: env.API_VERSION,
-      docsUrl: '/api-docs',
-      healthUrl: '/api/v1/health',
+      docsUrl: docsEnabled ? '/api-docs' : null,
+      healthUrl: '/health',
+      readyUrl: '/ready',
+      apiHealthUrl: '/api/v1/health',
     },
     { context: 'eduwisata.root' },
   )
 })
 
-// OAuth Instagram with Instagram Login routes & API endpoints
-app.get('/auth/instagram', instagramController.startInstagramOAuth)
+// OAuth Instagram callback (OAuth start must be initiated from authenticated Admin CMS via /api/v1/instagram/oauth-url)
 app.get('/auth/instagram/callback', instagramController.handleInstagramOAuthCallback)
 app.use('/api/v1', apiV1Routes)
 app.use('/api', storeRoutes)

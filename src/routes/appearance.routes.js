@@ -16,7 +16,7 @@ const router = Router()
  *       200:
  *         description: Pengaturan carousel dan sampul halaman
  */
-router.get('/', appearanceController.getAppearance)
+router.get('/', authenticate, authorize('ADMIN', 'EDITOR'), appearanceController.getAppearance)
 
 /**
  * @swagger

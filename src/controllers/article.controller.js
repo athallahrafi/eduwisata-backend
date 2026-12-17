@@ -15,6 +15,7 @@ export const listPublicArticles = asyncHandler(async (req, res) => {
   const result = await articleService.listArticles({
     ...req.query,
     status: 'PUBLISHED',
+    onlyDeleted: false,
   })
   return sendPaginated(res, {
     kind: 'eduwisata#articleList',

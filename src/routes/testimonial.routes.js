@@ -18,11 +18,19 @@ const router = Router()
  *   get:
  *     summary: Ambil daftar testimoni (Admin CMS)
  *     tags: [Testimonials]
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Daftar testimoni berhasil diambil
  */
-router.get('/', validate(listTestimonialsSchema), testimonialController.listTestimonials)
+router.get(
+  '/',
+  authenticate,
+  authorize('ADMIN'),
+  validate(listTestimonialsSchema),
+  testimonialController.listTestimonials,
+)
 
 /**
  * @swagger
@@ -30,11 +38,18 @@ router.get('/', validate(listTestimonialsSchema), testimonialController.listTest
  *   get:
  *     summary: Ambil pengaturan visibilitas bagian testimoni di landing page
  *     tags: [Testimonials]
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Status visibilitas testimoni
  */
-router.get('/settings', testimonialController.getTestimonialSettings)
+router.get(
+  '/settings',
+  authenticate,
+  authorize('ADMIN'),
+  testimonialController.getTestimonialSettings,
+)
 
 /**
  * @swagger
@@ -51,17 +66,23 @@ router.get('/settings', testimonialController.getTestimonialSettings)
 router.put(
   '/settings',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(updateTestimonialVisibilitySchema),
   testimonialController.updateTestimonialVisibility,
 )
 
-router.get('/:id', validate(testimonialIdParamSchema), testimonialController.getTestimonial)
+router.get(
+  '/:id',
+  authenticate,
+  authorize('ADMIN'),
+  validate(testimonialIdParamSchema),
+  testimonialController.getTestimonial,
+)
 
 router.post(
   '/',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(createTestimonialSchema),
   testimonialController.createTestimonial,
 )
@@ -69,7 +90,7 @@ router.post(
 router.put(
   '/:id',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(updateTestimonialSchema),
   testimonialController.updateTestimonial,
 )
@@ -77,7 +98,7 @@ router.put(
 router.delete(
   '/:id',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(testimonialIdParamSchema),
   testimonialController.deleteTestimonial,
 )

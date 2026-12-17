@@ -11,7 +11,6 @@ const MIME_BY_EXT = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
 }
 
 // Raw public endpoints sesuai kontrak Plan/sosialmedia.md
@@ -36,6 +35,7 @@ export const serveCachedMedia = asyncHandler(async (req, res) => {
     await fs.access(fullPath)
     const ext = path.extname(safeName).toLowerCase()
     res.setHeader('Content-Type', MIME_BY_EXT[ext] || 'application/octet-stream')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Cache-Control', 'public, max-age=3600')
     return res.sendFile(fullPath)
   } catch {
@@ -43,14 +43,7 @@ export const serveCachedMedia = asyncHandler(async (req, res) => {
   }
 })
 
-// OAuth routes (/auth/instagram & /auth/instagram/callback)
-export const startInstagramOAuth = asyncHandler(async (req, res) => {
-  const { url } = instagramService.createOAuthAuthorizeUrl({
-    adminKey: req.query.key,
-  })
-  return res.redirect(url)
-})
-
+// OAuth callback (/auth/instagram/callback) — start OAuth must go through authenticated Admin CMS (/api/v1/instagram/oauth-url)
 export const handleInstagramOAuthCallback = asyncHandler(async (req, res) => {
   const result = await instagramService.handleOAuthCallback({
     code: req.query.code,

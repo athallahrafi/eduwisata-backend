@@ -3,81 +3,68 @@ import jwt from 'jsonwebtoken'
 import { prisma } from '../config/prisma.js'
 import { env } from '../config/env.js'
 import { ApiError } from '../utils/ApiError.js'
+import { isSessionTimedOut } from '../utils/clientIp.js'
+import { BCRYPT_SALT_ROUNDS, DUMMY_PASSWORD_HASH } from '../utils/passwordPolicy.js'
 import { formatUserPublic } from './user.service.js'
 
-const signToken = (user) => {
+const signToken = (user, clientIp = '') => {
   return jwt.sign(
     {
       sub: user.id,
       email: user.email,
       role: user.role,
+      ver: user.tokenVersion ?? 0,
+      ip: clientIp || '',
     },
     env.JWT_SECRET,
-    { expiresIn: env.JWT_EXPIRES_IN },
+    { algorithm: 'HS256', expiresIn: env.JWT_EXPIRES_IN },
   )
 }
 
-export const registerUser = async ({ name, email, password }) => {
-  const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } })
-  if (existing) {
-    throw ApiError.conflict('Email sudah terdaftar.', [
-      {
-        domain: 'auth',
-        reason: 'duplicateEmail',
-        message: 'Gunakan alamat email lain.',
-        location: 'email',
-        locationType: 'body',
-      },
-    ])
+export const loginUser = async ({ email, password }, clientIp = '') => {
+  const normalizedEmail = email.trim().toLowerCase()
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })
+
+  const isPasswordValid = await bcrypt.compare(
+    password,
+    user?.passwordHash || DUMMY_PASSWORD_HASH,
+  )
+
+  // Uniform error response to prevent user enumeration (missing vs disabled vs wrong password)
+  if (!user || !isPasswordValid || !user.isActive) {
+    throw ApiError.unauthorized('Email atau password salah.')
   }
 
   const now = new Date()
-  const passwordHash = await bcrypt.hash(password, 10)
-  const user = await prisma.user.create({
-    data: {
-      name,
-      email: email.toLowerCase(),
-      passwordHash,
-      role: 'EDITOR',
-      isOnline: true,
-      lastActiveAt: now,
-    },
-  })
+  const hasActiveOtherIpSession =
+    !isSessionTimedOut(user, now.getTime()) &&
+    Boolean(user.activeSessionIp) &&
+    user.activeSessionIp !== clientIp
 
-  const accessToken = signToken(user)
-  return {
-    kind: 'eduwisata#authSession',
-    accessToken,
-    tokenType: 'Bearer',
-    expiresIn: env.JWT_EXPIRES_IN,
-    user: formatUserPublic(user),
-  }
-}
-
-export const loginUser = async ({ email, password }) => {
-  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } })
-  if (!user) {
-    throw ApiError.unauthorized('Email atau password salah.')
-  }
-
-  if (!user.isActive) {
-    throw ApiError.forbidden('Akun Anda sedang dinonaktifkan.')
-  }
-
-  const isPasswordValid = await bcrypt.compare(password, user.passwordHash)
-  if (!isPasswordValid) {
-    throw ApiError.unauthorized('Email atau password salah.')
+  if (hasActiveOtherIpSession) {
+    throw ApiError.conflict(
+      'Akun ini sedang aktif pada alamat IP lain. Tunggu sesi IP sebelumnya timeout (RTO) atau logout terlebih dahulu.',
+      [
+        {
+          domain: 'auth',
+          reason: 'activeSessionElsewhere',
+          message: 'Satu akun hanya dapat login dari satu IP pada waktu yang sama.',
+        },
+      ],
+    )
   }
 
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: {
       isOnline: true,
-      lastActiveAt: new Date(),
+      lastActiveAt: now,
+      activeSessionIp: clientIp || null,
+      tokenVersion: { increment: 1 },
     },
   })
 
-  const accessToken = signToken(updated)
+  const accessToken = signToken(updated, clientIp)
   return {
     kind: 'eduwisata#authSession',
     accessToken,
@@ -93,7 +80,9 @@ export const logoutUser = async (userId) => {
     where: { id: userId },
     data: {
       isOnline: false,
+      activeSessionIp: null,
       lastActiveAt: now,
+      tokenVersion: { increment: 1 },
     },
   })
   return { loggedOut: true, lastActiveAt: now }
@@ -119,7 +108,7 @@ export const getProfile = async (userId) => {
   return formatUserPublic(user)
 }
 
-export const updateProfile = async (userId, { name, email, avatar }) => {
+export const updateProfile = async (userId, { name, email, avatar, currentPassword }) => {
   const existing = await prisma.user.findUnique({ where: { id: userId } })
   if (!existing) {
     throw ApiError.notFound('Pengguna tidak ditemukan.')
@@ -132,6 +121,30 @@ export const updateProfile = async (userId, { name, email, avatar }) => {
   if (email !== undefined) {
     const normalizedEmail = email.trim().toLowerCase()
     if (normalizedEmail !== existing.email) {
+      if (!currentPassword) {
+        throw ApiError.badRequest('Password saat ini wajib diisi untuk mengubah alamat email.', [
+          {
+            domain: 'auth',
+            reason: 'currentPasswordRequired',
+            message: 'Masukkan password saat ini untuk verifikasi perubahan email.',
+            location: 'currentPassword',
+            locationType: 'body',
+          },
+        ])
+      }
+      const passwordOk = await bcrypt.compare(currentPassword, existing.passwordHash)
+      if (!passwordOk) {
+        throw ApiError.badRequest('Password saat ini tidak sesuai.', [
+          {
+            domain: 'auth',
+            reason: 'invalidPassword',
+            message: 'Password saat ini salah.',
+            location: 'currentPassword',
+            locationType: 'body',
+          },
+        ])
+      }
+
       const taken = await prisma.user.findUnique({ where: { email: normalizedEmail } })
       if (taken) {
         throw ApiError.conflict('Email sudah digunakan oleh pengguna lain.', [
@@ -159,7 +172,11 @@ export const updateProfile = async (userId, { name, email, avatar }) => {
   return formatUserPublic(updated)
 }
 
-export const changeOwnPassword = async (userId, { currentPassword, newPassword }) => {
+export const changeOwnPassword = async (
+  userId,
+  { currentPassword, newPassword },
+  clientIp = '',
+) => {
   const user = await prisma.user.findUnique({ where: { id: userId } })
   if (!user) {
     throw ApiError.notFound('Pengguna tidak ditemukan.')
@@ -178,11 +195,34 @@ export const changeOwnPassword = async (userId, { currentPassword, newPassword }
     ])
   }
 
-  const passwordHash = await bcrypt.hash(newPassword, 10)
-  await prisma.user.update({
+  if (currentPassword === newPassword) {
+    throw ApiError.badRequest('Password baru tidak boleh sama dengan password saat ini.', [
+      {
+        domain: 'auth',
+        reason: 'samePassword',
+        message: 'Gunakan password baru yang berbeda.',
+        location: 'newPassword',
+        locationType: 'body',
+      },
+    ])
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS)
+  const updated = await prisma.user.update({
     where: { id: userId },
-    data: { passwordHash },
+    data: {
+      passwordHash,
+      tokenVersion: { increment: 1 },
+      lastActiveAt: new Date(),
+    },
   })
 
-  return { passwordChanged: true }
+  // Issue rotated token bound to current IP so older tokens are invalidated immediately
+  const accessToken = signToken(updated, clientIp || updated.activeSessionIp || '')
+  return {
+    passwordChanged: true,
+    accessToken,
+    tokenType: 'Bearer',
+    expiresIn: env.JWT_EXPIRES_IN,
+  }
 }

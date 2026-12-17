@@ -16,7 +16,7 @@ const router = Router()
  *       200:
  *         description: Konfigurasi teks halaman
  */
-router.get('/', pageTextController.getPageTexts)
+router.get('/', authenticate, authorize('ADMIN', 'EDITOR'), pageTextController.getPageTexts)
 
 /**
  * @swagger

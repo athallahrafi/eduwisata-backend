@@ -18,23 +18,28 @@ RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) men
    npm install
    npm run prisma:generate
    ```
-3. Sinkronkan skema database & isi data awal (seed):
+3. Sinkronkan skema database & isi data awal (seed lokal) atau admin produksi:
    ```bash
-   npm run prisma:push
+   # Lingkungan dev lokal:
+   npm run prisma:migrate
    npm run prisma:seed
+
+   # Lingkungan produksi / staging (aman tanpa menghapus konten):
+   npm run prisma:deploy
+   SEED_ADMIN_PASSWORD="<password-kuat-min-10-karakter>" npm run seed:admin
    ```
 4. Jalankan server development:
    ```bash
    npm run dev
    ```
 
-## Dokumentasi API (Swagger)
+## Dokumentasi API (Swagger, nonaktif di produksi)
 - Swagger UI: `http://localhost:5000/api-docs`
 - OpenAPI JSON: `http://localhost:5000/api-docs.json`
 
-## Akun Admin Default (dari Seed)
-- **Email**: `admin@eduwisata.id`
-- **Password**: `admin123`
+## Akun Admin Awal
+- **Email default**: `admin@eduwisata.id`
+- **Password**: disetel melalui `SEED_ADMIN_PASSWORD` (dev default di `prisma/seed.js` hanya untuk lokal; produksi wajib `SEED_ADMIN_PASSWORD` kuat ≥ 10 karakter)
 
 ## Format Standar Pesan API (Google JSON Style Guide)
 - **Sukses**:

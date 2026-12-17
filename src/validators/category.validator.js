@@ -18,13 +18,15 @@ export const categoryIdParamSchema = {
 }
 
 export const createCategorySchema = {
-  body: z.object({
-    name: z.string().trim().min(2, 'Nama kategori minimal 2 karakter').max(120),
-    slug: z.string().trim().max(140).optional(),
-    type: z.enum(CATEGORY_TYPES).optional().nullable(),
-    color: z.enum(ALLOWED_COLORS).default('success'),
-    description: z.string().trim().max(2000).optional().nullable(),
-  }),
+  body: z
+    .object({
+      name: z.string().trim().min(2, 'Nama kategori minimal 2 karakter').max(120),
+      slug: z.string().trim().max(140).optional(),
+      type: z.enum(CATEGORY_TYPES).optional().nullable(),
+      color: z.enum(ALLOWED_COLORS).default('success'),
+      description: z.string().trim().max(2000).optional().nullable(),
+    })
+    .strict(),
 }
 
 export const updateCategorySchema = {
@@ -37,6 +39,7 @@ export const updateCategorySchema = {
       color: z.enum(ALLOWED_COLORS).optional(),
       description: z.string().trim().max(2000).optional().nullable(),
     })
+    .strict()
     .refine((data) => Object.keys(data).length > 0, {
       message: 'Minimal satu field harus diubah.',
     }),

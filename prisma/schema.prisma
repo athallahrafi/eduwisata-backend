@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum UserRole {
@@ -20,6 +21,11 @@ enum ProductStatus {
 enum ArticleStatus {
   PUBLISHED
   DRAFT
+}
+
+enum FileVisibility {
+  PUBLIC
+  PRIVATE
 }
 
 enum ProductCategoryType {
@@ -100,11 +106,13 @@ model User {
   name             String             @db.VarChar(120)
   email            String             @unique @db.VarChar(191)
   passwordHash     String             @map("password_hash") @db.VarChar(255)
-  role             UserRole           @default(ADMIN)
+  role             UserRole           @default(EDITOR)
   avatar           String?            @db.Text
   isActive         Boolean            @default(true) @map("is_active")
   isOnline         Boolean            @default(false) @map("is_online")
   lastActiveAt     DateTime?          @map("last_active_at")
+  tokenVersion     Int                @default(0) @map("token_version")
+  activeSessionIp  String?            @map("active_session_ip") @db.VarChar(64)
   articles         Article[]          @relation("ArticleAuthor")
   createdArticles  Article[]          @relation("ArticleCreatedBy")
   updatedArticles  Article[]          @relation("ArticleUpdatedBy")
@@ -116,6 +124,7 @@ model User {
   readLogs         NotificationRead[]
   sentMessages     Message[]          @relation("MessageSender")
   receivedMessages Message[]          @relation("MessageRecipient")
+  uploadedFiles    FileAsset[]        @relation("UserUploadedFiles")
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
 
@@ -333,4 +342,27 @@ model SiteSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("site_settings")
+}
+
+model FileAsset {
+  id         String         @id @default(cuid())
+  bucket     String         @db.VarChar(80)
+  key        String         @db.VarChar(255)
+  mime       String         @db.VarChar(100)
+  size       Int
+  sha256     String?        @db.VarChar(64)
+  visibility FileVisibility @default(PUBLIC)
+  entity     String         @db.VarChar(50)
+  entityId   String?        @map("entity_id") @db.VarChar(80)
+  ownerId    String?        @map("owner_id")
+  owner      User?          @relation("UserUploadedFiles", fields: [ownerId], references: [id], onDelete: SetNull)
+  origName   String?        @map("orig_name") @db.VarChar(255)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  deletedAt  DateTime?      @map("deleted_at")
+
+  @@unique([bucket, key])
+  @@index([entity, entityId])
+  @@index([ownerId])
+  @@index([deletedAt])
+  @@map("file_assets")
 }

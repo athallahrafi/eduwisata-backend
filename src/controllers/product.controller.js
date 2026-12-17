@@ -15,6 +15,7 @@ export const listPublicProducts = asyncHandler(async (req, res) => {
   const result = await productService.listProducts({
     ...req.query,
     status: 'ACTIVE',
+    onlyDeleted: false,
   })
   return sendPaginated(res, {
     kind: 'eduwisata#productList',

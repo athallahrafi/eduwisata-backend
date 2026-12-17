@@ -31,7 +31,7 @@ const coverImageSchema = z
   .refine(
     (val) => {
       if (val === null) return true
-      if (val.startsWith('/') || val.startsWith('data:image/')) return true
+      if ((val.startsWith('/') && !val.startsWith('//')) || val.startsWith('data:image/')) return true
       try {
         const parsed = new URL(val)
         return parsed.protocol === 'http:' || parsed.protocol === 'https:'
@@ -57,13 +57,15 @@ export const testimonialIdParamSchema = {
 }
 
 export const createTestimonialSchema = {
-  body: z.object({
-    title: z.string().trim().min(2, 'Nama testimoni minimal 2 karakter').max(160),
-    author: z.string().trim().min(2, 'Nama pemberi testimoni minimal 2 karakter').max(120),
-    content: z.string().trim().min(5, 'Isi singkat testimoni minimal 5 karakter').max(500),
-    coverImage: coverImageSchema.optional(),
-    socialUrl: socialUrlSchema.optional(),
-  }),
+  body: z
+    .object({
+      title: z.string().trim().min(2, 'Nama testimoni minimal 2 karakter').max(160),
+      author: z.string().trim().min(2, 'Nama pemberi testimoni minimal 2 karakter').max(120),
+      content: z.string().trim().min(5, 'Isi singkat testimoni minimal 5 karakter').max(500),
+      coverImage: coverImageSchema.optional(),
+      socialUrl: socialUrlSchema.optional(),
+    })
+    .strict(),
 }
 
 export const updateTestimonialSchema = {
@@ -86,13 +88,16 @@ export const updateTestimonialSchema = {
       coverImage: coverImageSchema.optional(),
       socialUrl: socialUrlSchema.optional(),
     })
+    .strict()
     .refine((data) => Object.keys(data).length > 0, {
       message: 'Minimal satu field harus diubah.',
     }),
 }
 
 export const updateTestimonialVisibilitySchema = {
-  body: z.object({
-    visible: z.boolean({ required_error: 'Status tampil testimoni wajib berupa boolean.' }),
-  }),
+  body: z
+    .object({
+      visible: z.boolean({ required_error: 'Status tampil testimoni wajib berupa boolean.' }),
+    })
+    .strict(),
 }

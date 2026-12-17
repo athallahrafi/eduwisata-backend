@@ -4,15 +4,20 @@
   "description": "RESTful API Backend for Eduwisata Belik Ayu CMS Dashboard and Landing Page",
   "main": "src/server.js",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test tests/*.test.js",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:push": "prisma db push",
-    "prisma:seed": "node prisma/seed.js",
-    "prisma:studio": "prisma studio"
+    "prisma:migrate": "node scripts/guard-not-prod.js && prisma migrate dev",
+    "prisma:push": "node scripts/guard-not-prod.js && prisma db push",
+    "prisma:deploy": "prisma migrate deploy",
+    "prisma:seed": "node scripts/guard-not-prod.js && node prisma/seed.js",
+    "seed:admin": "node prisma/seed-admin.js",
+    "prisma:studio": "node scripts/guard-not-prod.js && prisma studio"
   },
   "keywords": [
     "express",
@@ -26,21 +31,23 @@
   "license": "MIT",
   "dependencies": {
     "@prisma/client": "^6.6.0",
+    "@supabase/supabase-js": "^2.120.1",
     "bcryptjs": "^3.0.2",
     "compression": "^1.8.0",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
+    "file-type": "^22.3.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
     "multer": "^2.5.0",
+    "prisma": "^6.6.0",
+    "sanitize-html": "^2.19.0",
+    "sharp": "^0.35.6",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
     "zod": "^3.24.2"
-  },
-  "devDependencies": {
-    "prisma": "^6.6.0"
   }
 }

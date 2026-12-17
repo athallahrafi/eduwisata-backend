@@ -67,21 +67,12 @@ const options = {
             },
           },
         },
-        RegisterRequest: {
-          type: 'object',
-          required: ['name', 'email', 'password'],
-          properties: {
-            name: { type: 'string', example: 'Pengelola Desa' },
-            email: { type: 'string', format: 'email', example: 'editor@eduwisata.id' },
-            password: { type: 'string', minLength: 6, example: 'rahasia123' },
-          },
-        },
         LoginRequest: {
           type: 'object',
           required: ['email', 'password'],
           properties: {
-            email: { type: 'string', format: 'email', example: 'admin@eduwisata.id' },
-            password: { type: 'string', example: 'admin123' },
+            email: { type: 'string', format: 'email', example: 'admin@example.com' },
+            password: { type: 'string', example: '<your-strong-password>' },
           },
         },
         GoogleAuthResponse: {

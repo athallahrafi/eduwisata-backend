@@ -1,17 +1,10 @@
 import * as authService from '../services/auth.service.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { sendSuccess } from '../utils/apiResponse.js'
-
-export const register = asyncHandler(async (req, res) => {
-  const result = await authService.registerUser(req.body)
-  return sendSuccess(res, result, {
-    httpCode: 201,
-    context: 'eduwisata.auth.register',
-  })
-})
+import { getClientIp } from '../utils/clientIp.js'
 
 export const login = asyncHandler(async (req, res) => {
-  const result = await authService.loginUser(req.body)
+  const result = await authService.loginUser(req.body, getClientIp(req))
   return sendSuccess(res, result, {
     httpCode: 200,
     context: 'eduwisata.auth.login',
@@ -51,7 +44,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
 })
 
 export const changePassword = asyncHandler(async (req, res) => {
-  const result = await authService.changeOwnPassword(req.user.id, req.body)
+  const result = await authService.changeOwnPassword(req.user.id, req.body, getClientIp(req))
   return sendSuccess(res, result, {
     httpCode: 200,
     context: 'eduwisata.auth.changePassword',

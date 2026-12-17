@@ -12,28 +12,28 @@ const router = Router()
 router.get(
   '/status',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   instagramController.getInstagramAdminOverview,
 )
 
 router.get(
   '/oauth-url',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   instagramController.getInstagramOAuthUrlForDashboard,
 )
 
 router.post(
   '/refresh',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   instagramController.refreshInstagramFeed,
 )
 
 router.put(
   '/settings',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(updateInstagramSettingsSchema),
   instagramController.updateInstagramSettings,
 )
@@ -41,7 +41,7 @@ router.put(
 router.put(
   '/token',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(saveInstagramTokenSchema),
   instagramController.saveInstagramToken,
 )
@@ -49,7 +49,7 @@ router.put(
 router.delete(
   '/token',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   instagramController.disconnectInstagram,
 )
 

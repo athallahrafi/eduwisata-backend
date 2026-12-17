@@ -3,6 +3,7 @@ import { env } from '../config/env.js'
 import { prisma } from '../config/prisma.js'
 import { ApiError } from '../utils/ApiError.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
+import { getClientIp, isSessionTimedOut } from '../utils/clientIp.js'
 
 export const authenticate = asyncHandler(async (req, res, next) => {
   const authHeader = req.headers.authorization || ''
@@ -17,11 +18,15 @@ export const authenticate = asyncHandler(async (req, res, next) => {
 
   let payload
   try {
-    payload = jwt.verify(token, env.JWT_SECRET)
+    payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] })
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
       throw ApiError.unauthorized('Sesi token sudah kedaluwarsa. Silakan login kembali.')
     }
+    throw ApiError.unauthorized('Token autentikasi tidak valid.')
+  }
+
+  if (typeof payload?.sub !== 'string' || !payload.sub.trim()) {
     throw ApiError.unauthorized('Token autentikasi tidak valid.')
   }
 
@@ -36,6 +41,8 @@ export const authenticate = asyncHandler(async (req, res, next) => {
       isActive: true,
       isOnline: true,
       lastActiveAt: true,
+      tokenVersion: true,
+      activeSessionIp: true,
     },
   })
 
@@ -43,21 +50,61 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     throw ApiError.unauthorized('Pengguna tidak ditemukan atau akun sedang dinonaktifkan.')
   }
 
-  const isLogoutRoute = req.originalUrl?.includes('/auth/logout')
+  const tokenVersion = user.tokenVersion ?? 0
+  if (typeof payload.ver !== 'number' || payload.ver !== tokenVersion) {
+    throw ApiError.unauthorized('Sesi token sudah dicabut. Silakan login kembali.')
+  }
+
+  if (!user.isOnline || !user.activeSessionIp) {
+    throw ApiError.unauthorized('Sesi login tidak aktif. Silakan login kembali.')
+  }
+
   const now = new Date()
+  if (isSessionTimedOut(user, now.getTime())) {
+    await prisma.user
+      .update({
+        where: { id: user.id },
+        data: {
+          isOnline: false,
+          activeSessionIp: null,
+          tokenVersion: { increment: 1 },
+        },
+      })
+      .catch(() => {})
+    throw ApiError.unauthorized(
+      'Sesi Anda telah berakhir karena tidak aktif (RTO). Silakan login kembali.',
+    )
+  }
+
+  const clientIp = getClientIp(req)
+  if (!clientIp || user.activeSessionIp !== clientIp || (payload.ip && payload.ip !== clientIp)) {
+    throw ApiError.unauthorized(
+      'Sesi tidak valid untuk alamat IP saat ini. Hanya satu IP aktif yang diizinkan.',
+    )
+  }
+
+  const isLogoutRoute = req.originalUrl?.includes('/auth/logout')
   const staleMs = user.lastActiveAt ? now.getTime() - new Date(user.lastActiveAt).getTime() : Infinity
-  if (!isLogoutRoute && (!user.isOnline || staleMs > 30_000)) {
+  if (!isLogoutRoute && staleMs > 30_000) {
     await prisma.user
       .update({
         where: { id: user.id },
         data: { isOnline: true, lastActiveAt: now },
       })
       .catch(() => {})
-    user.isOnline = true
     user.lastActiveAt = now
   }
 
-  req.user = user
+  req.user = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    avatar: user.avatar,
+    isActive: user.isActive,
+    isOnline: user.isOnline,
+    lastActiveAt: user.lastActiveAt,
+  }
   next()
 })
 

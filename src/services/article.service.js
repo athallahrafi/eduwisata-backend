@@ -1,7 +1,61 @@
+import sanitizeHtml from 'sanitize-html'
 import { prisma } from '../config/prisma.js'
 import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
 import { recordActivity } from './notification.service.js'
+
+const sanitizeArticleHtml = (html = '') =>
+  sanitizeHtml(String(html || ''), {
+    allowedTags: [
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'p',
+      'br',
+      'hr',
+      'strong',
+      'b',
+      'em',
+      'i',
+      'u',
+      's',
+      'blockquote',
+      'pre',
+      'code',
+      'ul',
+      'ol',
+      'li',
+      'a',
+      'img',
+      'span',
+      'div',
+      'table',
+      'thead',
+      'tbody',
+      'tr',
+      'th',
+      'td',
+    ],
+    allowedAttributes: {
+      a: ['href', 'name', 'target', 'rel'],
+      img: ['src', 'alt', 'title', 'width', 'height', 'style'],
+      '*': ['class'],
+    },
+    allowedSchemes: ['http', 'https'],
+    allowProtocolRelative: false,
+    transformTags: {
+      a: (tagName, attribs) => ({
+        tagName,
+        attribs: {
+          ...attribs,
+          ...(attribs.target === '_blank' ? { rel: 'noopener noreferrer' } : {}),
+        },
+      }),
+    },
+  })
 
 const stripHtml = (html = '') =>
   String(html)
@@ -120,8 +174,9 @@ export const createArticle = async (payload, user) => {
     throw ApiError.badRequest('Slug artikel tidak valid.')
   }
 
+  const sanitizedContent = sanitizeArticleHtml(payload.content)
   const autoExcerpt =
-    payload.excerpt?.trim() || `${stripHtml(payload.content).slice(0, 160)}...`
+    payload.excerpt?.trim() || `${stripHtml(sanitizedContent).slice(0, 160)}...`
 
   const publishedAt =
     payload.publishedAt !== undefined && payload.publishedAt !== null
@@ -136,7 +191,7 @@ export const createArticle = async (payload, user) => {
       title: payload.title,
       slug: finalSlug,
       excerpt: autoExcerpt.slice(0, 400),
-      content: payload.content,
+      content: sanitizedContent,
       coverImage: payload.coverImage ?? null,
       authorName: payload.authorName || actorName,
       authorId: user?.id || null,
@@ -182,7 +237,7 @@ export const updateArticle = async (id, payload, user) => {
     data.slug = computed
   }
   if (payload.excerpt !== undefined) data.excerpt = payload.excerpt
-  if (payload.content !== undefined) data.content = payload.content
+  if (payload.content !== undefined) data.content = sanitizeArticleHtml(payload.content)
   if (payload.coverImage !== undefined) data.coverImage = payload.coverImage
   if (payload.authorName !== undefined) data.authorName = payload.authorName
   if (payload.topic !== undefined) data.topic = payload.topic

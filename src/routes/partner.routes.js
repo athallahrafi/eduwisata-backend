@@ -11,12 +11,12 @@ import {
 
 const router = Router()
 
-router.get('/', authenticate, authorize('ADMIN', 'EDITOR'), partnerController.listPartners)
+router.get('/', authenticate, authorize('ADMIN'), partnerController.listPartners)
 
 router.post(
   '/',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(createPartnerSchema),
   partnerController.createPartner,
 )
@@ -24,17 +24,17 @@ router.post(
 router.patch(
   '/reorder',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(reorderPartnersSchema),
   partnerController.reorderPartners,
 )
 
-router.post('/reset', authenticate, authorize('ADMIN', 'EDITOR'), partnerController.resetPartners)
+router.post('/reset', authenticate, authorize('ADMIN'), partnerController.resetPartners)
 
 router.get(
   '/:id',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(partnerIdParamSchema),
   partnerController.getPartnerById,
 )
@@ -42,7 +42,7 @@ router.get(
 router.put(
   '/:id',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(updatePartnerSchema),
   partnerController.updatePartner,
 )
@@ -50,7 +50,7 @@ router.put(
 router.delete(
   '/:id',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(partnerIdParamSchema),
   partnerController.deletePartner,
 )

@@ -5,7 +5,12 @@ import { PrismaClient } from '@prisma/client'
 const prisma = new PrismaClient()
 
 async function main() {
-  const adminPasswordHash = await bcrypt.hash('admin123', 10)
+  const rawSeedPassword = process.env.SEED_ADMIN_PASSWORD || ''
+  if (process.env.NODE_ENV === 'production' && rawSeedPassword.length < 10) {
+    throw new Error('SEED_ADMIN_PASSWORD wajib diisi minimal 10 karakter pada lingkungan produksi.')
+  }
+  const adminPassword = rawSeedPassword || 'AdminEduwisata#2026'
+  const adminPasswordHash = await bcrypt.hash(adminPassword, 12)
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@eduwisata.id' },

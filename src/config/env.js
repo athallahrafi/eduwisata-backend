@@ -6,11 +6,23 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   API_VERSION: z.string().default('1.0'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL wajib diisi'),
-  JWT_SECRET: z.string().min(16, 'JWT_SECRET minimal 16 karakter'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+  DIRECT_URL: z.string().default(''),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET minimal 32 karakter'),
+  JWT_EXPIRES_IN: z.string().default('8h'),
+  SESSION_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(5 * 60 * 1000),
   CORS_ORIGINS: z.string().default(''),
   CLIENT_ORIGIN: z.string().default(''),
+  ENABLE_DOCS: z.string().default(''),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(2),
+
+  // Konfigurasi Storage (local | supabase)
+  STORAGE_DRIVER: z.enum(['local', 'supabase']).default('local'),
+  STORAGE_LOCAL_ROOT: z.string().default('storage'),
+  PUBLIC_MEDIA_BASE_URL: z.string().default(''),
+  SUPABASE_URL: z.string().default(''),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().default(''),
+  STORAGE_BUCKET_PUBLIC: z.string().default('media-public'),
+  STORAGE_BUCKET_PRIVATE: z.string().default('docs-private'),
 
   // Konfigurasi Instagram API with Instagram Login (opsional saat fallback mode contoh)
   IG_APP_ID: z.string().default(''),

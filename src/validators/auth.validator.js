@@ -1,18 +1,13 @@
 import { z } from 'zod'
-
-export const registerSchema = {
-  body: z.object({
-    name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(120),
-    email: z.string().trim().email('Format email tidak valid').max(191),
-    password: z.string().min(6, 'Password minimal 6 karakter').max(100),
-  }),
-}
+import { strongPasswordSchema } from '../utils/passwordPolicy.js'
 
 export const loginSchema = {
-  body: z.object({
-    email: z.string().trim().email('Format email tidak valid'),
-    password: z.string().min(1, 'Password wajib diisi'),
-  }),
+  body: z
+    .object({
+      email: z.string().trim().email('Format email tidak valid').max(191),
+      password: z.string().min(1, 'Password wajib diisi').max(100),
+    })
+    .strict(),
 }
 
 export const updateProfileSchema = {
@@ -21,15 +16,23 @@ export const updateProfileSchema = {
       name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(120).optional(),
       email: z.string().trim().email('Format email tidak valid').max(191).optional(),
       avatar: z.string().trim().max(2000).optional().nullable(),
+      currentPassword: z.string().min(1).max(100).optional(),
     })
-    .refine((data) => Object.keys(data).length > 0, {
-      message: 'Minimal satu field profil harus diisi.',
-    }),
+    .strict()
+    .refine(
+      (data) =>
+        data.name !== undefined || data.email !== undefined || data.avatar !== undefined,
+      {
+        message: 'Minimal satu field profil harus diisi.',
+      },
+    ),
 }
 
 export const changePasswordSchema = {
-  body: z.object({
-    currentPassword: z.string().min(1, 'Password saat ini wajib diisi'),
-    newPassword: z.string().min(6, 'Password baru minimal 6 karakter').max(100),
-  }),
+  body: z
+    .object({
+      currentPassword: z.string().min(1, 'Password saat ini wajib diisi').max(100),
+      newPassword: strongPasswordSchema,
+    })
+    .strict(),
 }

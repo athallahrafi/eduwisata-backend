@@ -198,11 +198,19 @@ describe('Testimonials HTTP Routes (Auth, Validation & Swagger)', () => {
       isActive: true,
       isOnline: true,
       lastActiveAt: new Date(),
+      tokenVersion: 0,
+      activeSessionIp: '127.0.0.1',
     })
     validAdminToken = jwt.sign(
-      { sub: 'usr_test_admin', email: 'admin@eduwisata.id', role: 'ADMIN' },
+      {
+        sub: 'usr_test_admin',
+        email: 'admin@eduwisata.id',
+        role: 'ADMIN',
+        ver: 0,
+        ip: '127.0.0.1',
+      },
       env.JWT_SECRET,
-      { expiresIn: '1h' },
+      { algorithm: 'HS256', expiresIn: '1h' },
     )
     await new Promise((resolve) => {
       server = app.listen(0, () => {

@@ -14,6 +14,14 @@ export const listUsers = asyncHandler(async (req, res) => {
   )
 })
 
+export const createUser = asyncHandler(async (req, res) => {
+  const user = await userService.adminCreateUser(req.body)
+  return sendSuccess(res, user, {
+    httpCode: 201,
+    context: 'eduwisata.users.create',
+  })
+})
+
 export const updateUser = asyncHandler(async (req, res) => {
   const user = await userService.adminUpdateUser(req.user.id, req.params.id, req.body)
   return sendSuccess(res, user, { context: 'eduwisata.users.update' })

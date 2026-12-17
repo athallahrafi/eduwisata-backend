@@ -6,7 +6,7 @@ const logoUrlSchema = z
   .refine(
     (val) => {
       if (val === '') return true
-      if (val.startsWith('/') || val.startsWith('data:image/')) return true
+      if ((val.startsWith('/') && !val.startsWith('//')) || val.startsWith('data:image/')) return true
       try {
         const parsed = new URL(val)
         return parsed.protocol === 'http:' || parsed.protocol === 'https:'
@@ -41,26 +41,28 @@ export const partnerIdParamSchema = {
 }
 
 export const createPartnerSchema = {
-  body: z.object({
-    name: z.string().trim().min(1, 'Nama perusahaan wajib diisi.').max(140),
-    logoUrl: logoUrlSchema.optional().default(''),
-    sector: z.string().trim().max(120).optional().default('Mitra Strategis'),
-    cooperationField: z
-      .string()
-      .trim()
-      .min(1, 'Bidang kerja sama wajib diisi.')
-      .max(120),
-    cooperationScope: z
-      .string()
-      .trim()
-      .min(3, 'Bentuk kerja sama wajib diisi minimal 3 karakter.')
-      .max(320),
-    story: z.string().trim().max(2000).optional().default(''),
-    impactMetric: z.string().trim().max(140).optional().default(''),
-    period: z.string().trim().max(80).optional().default(''),
-    websiteUrl: websiteUrlSchema.optional().default(''),
-    isActive: z.boolean().optional().default(true),
-  }),
+  body: z
+    .object({
+      name: z.string().trim().min(1, 'Nama perusahaan wajib diisi.').max(140),
+      logoUrl: logoUrlSchema.optional().default(''),
+      sector: z.string().trim().max(120).optional().default('Mitra Strategis'),
+      cooperationField: z
+        .string()
+        .trim()
+        .min(1, 'Bidang kerja sama wajib diisi.')
+        .max(120),
+      cooperationScope: z
+        .string()
+        .trim()
+        .min(3, 'Bentuk kerja sama wajib diisi minimal 3 karakter.')
+        .max(320),
+      story: z.string().trim().max(2000).optional().default(''),
+      impactMetric: z.string().trim().max(140).optional().default(''),
+      period: z.string().trim().max(80).optional().default(''),
+      websiteUrl: websiteUrlSchema.optional().default(''),
+      isActive: z.boolean().optional().default(true),
+    })
+    .strict(),
 }
 
 export const updatePartnerSchema = {
@@ -78,15 +80,19 @@ export const updatePartnerSchema = {
       websiteUrl: websiteUrlSchema.optional(),
       isActive: z.boolean().optional(),
     })
+    .strict()
     .refine((data) => Object.keys(data).length > 0, {
       message: 'Minimal satu kolom mitra harus diperbarui.',
     }),
 }
 
 export const reorderPartnersSchema = {
-  body: z.object({
-    orderedIds: z
-      .array(z.string().trim().min(1))
-      .min(1, 'Daftar urutan mitra tidak boleh kosong.'),
-  }),
+  body: z
+    .object({
+      orderedIds: z
+        .array(z.string().trim().min(1).max(80))
+        .min(1, 'Daftar urutan mitra tidak boleh kosong.')
+        .max(100, 'Maksimal 100 mitra dalam satu urutan.'),
+    })
+    .strict(),
 }

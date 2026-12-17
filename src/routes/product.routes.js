@@ -41,7 +41,13 @@ const router = Router()
  *       200:
  *         description: Daftar produk berhasil diambil
  */
-router.get('/', validate(listProductsSchema), productController.listProducts)
+router.get(
+  '/',
+  authenticate,
+  authorize('ADMIN', 'EDITOR'),
+  validate(listProductsSchema),
+  productController.listProducts,
+)
 
 /**
  * @swagger
@@ -60,7 +66,13 @@ router.get('/', validate(listProductsSchema), productController.listProducts)
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/:id', validate(productIdParamSchema), productController.getProduct)
+router.get(
+  '/:id',
+  authenticate,
+  authorize('ADMIN', 'EDITOR'),
+  validate(productIdParamSchema),
+  productController.getProduct,
+)
 
 /**
  * @swagger

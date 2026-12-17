@@ -1,9 +1,9 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
+import sharp from 'sharp'
 import app from '../src/app.js'
 import { prisma } from '../src/config/prisma.js'
+import { deleteObject } from '../src/storage/index.js'
 
 let server
 let baseUrl
@@ -12,7 +12,8 @@ let createdCategoryId
 let replacementCategoryId
 let createdProductId
 let createdArticleId
-let uploadedFilename
+let uploadedKey
+let uploadedAssetId
 let createdEditorId
 let createdMessageIds = []
 
@@ -47,11 +48,11 @@ after(async () => {
   if (replacementCategoryId) {
     await prisma.category.deleteMany({ where: { id: replacementCategoryId } })
   }
-  if (uploadedFilename) {
-    const filePath = path.resolve(process.cwd(), 'uploads', uploadedFilename)
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath)
-    }
+  if (uploadedAssetId) {
+    await prisma.fileAsset.deleteMany({ where: { id: uploadedAssetId } })
+  }
+  if (uploadedKey) {
+    await deleteObject({ visibility: 'PUBLIC', key: uploadedKey }).catch(() => {})
   }
   await new Promise((resolve) => server.close(resolve))
   await prisma.$disconnect()
@@ -102,8 +103,8 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'admin@eduwisata.id',
-        password: 'admin123',
+        email: process.env.SEED_ADMIN_EMAIL || 'admin@eduwisata.id',
+        password: process.env.SEED_ADMIN_PASSWORD || 'AdminEduwisata#2026',
       }),
     })
     const loginJson = await loginRes.json()
@@ -215,7 +216,9 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     createdCategoryId = null
 
     // Verify product now points to replacementCategoryId
-    const getProdRes = await fetch(`${baseUrl}/api/v1/products/${createdProductId}`)
+    const getProdRes = await fetch(`${baseUrl}/api/v1/products/${createdProductId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
     const getProdJson = await getProdRes.json()
     assert.equal(getProdRes.status, 200)
     assert.equal(getProdJson.data.categoryId, replacementCategoryId)
@@ -315,25 +318,45 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     createdArticleId = null
   })
 
-  it('POST /api/v1/uploads/image stores SVG image and serves it statically', async () => {
-    const form = new FormData()
+  it('POST /api/v1/uploads/image rejects SVG (415), stores WebP image, records FileAsset, and serves it', async () => {
+    const svgForm = new FormData()
     const svgBlob = new Blob(
       ['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'],
       { type: 'image/svg+xml' },
     )
-    form.append('image', svgBlob, 'test-upload.svg')
+    svgForm.append('image', svgBlob, 'rejected-upload.svg')
+    const svgRes = await fetch(`${baseUrl}/api/v1/uploads/image?entity=products`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: svgForm,
+    })
+    assert.equal(svgRes.status, 415)
 
-    const uploadRes = await fetch(`${baseUrl}/api/v1/uploads/image`, {
+    const pngBuffer = await sharp({
+      create: { width: 24, height: 24, channels: 3, background: { r: 30, g: 150, b: 80 } },
+    })
+      .png()
+      .toBuffer()
+
+    const form = new FormData()
+    form.append('image', new Blob([pngBuffer], { type: 'image/png' }), 'test-upload.png')
+
+    const uploadRes = await fetch(`${baseUrl}/api/v1/uploads/image?entity=products`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
       body: form,
     })
     const uploadJson = await uploadRes.json()
     assert.equal(uploadRes.status, 201)
-    assert.ok(uploadJson.data.url.includes('/uploads/'))
-    uploadedFilename = uploadJson.data.filename
+    assert.equal(uploadJson.data.mimeType, 'image/webp')
+    assert.ok(uploadJson.data.key.startsWith('products/'))
+    uploadedKey = uploadJson.data.key
+    uploadedAssetId = uploadJson.data.assetId || null
 
-    const staticRes = await fetch(`${baseUrl}/uploads/${uploadedFilename}`)
+    const fetchUrl = uploadJson.data.url.startsWith('http')
+      ? uploadJson.data.url
+      : `${baseUrl}${uploadJson.data.path}`
+    const staticRes = await fetch(fetchUrl)
     assert.equal(staticRes.status, 200)
   })
 
@@ -367,23 +390,46 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
       Authorization: `Bearer ${adminToken}`,
     }
 
-    // 1. Register second user (EDITOR)
+    // 1. Public register is disabled (404); Admin creates second user (EDITOR) via /api/v1/users
     const testEmail = `editor.test.${Date.now()}@eduwisata.id`
-    const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+    const pubRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Editor Uji',
+        name: 'Editor Publik',
         email: testEmail,
-        password: 'password123',
+        password: 'Password#1234',
       }),
     })
-    const regJson = await regRes.json()
-    assert.equal(regRes.status, 201)
-    const editorToken = regJson.data.accessToken
-    createdEditorId = regJson.data.user.id
-    assert.equal(regJson.data.user.role, 'EDITOR')
-    assert.equal(regJson.data.user.isCurrentlyOnline, true)
+    assert.equal(pubRegRes.status, 404)
+
+    const createRes = await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Editor Uji',
+        email: testEmail,
+        password: 'Password#1234',
+        role: 'EDITOR',
+      }),
+    })
+    const createJson = await createRes.json()
+    assert.equal(createRes.status, 201)
+    createdEditorId = createJson.data.id
+    assert.equal(createJson.data.role, 'EDITOR')
+
+    const editorLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: testEmail,
+        password: 'Password#1234',
+      }),
+    })
+    const editorLoginJson = await editorLoginRes.json()
+    assert.equal(editorLoginRes.status, 200)
+    const editorToken = editorLoginJson.data.accessToken
+    assert.equal(editorLoginJson.data.user.isCurrentlyOnline, true)
 
     // 2. Editor updates profile & avatar
     const editorHeaders = {
@@ -520,7 +566,7 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     const resetRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}/reset-password`, {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ newPassword: 'newpassword123' }),
+      body: JSON.stringify({ newPassword: 'NewPassword#1234' }),
     })
     assert.equal(resetRes.status, 200)
 

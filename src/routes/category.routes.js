@@ -32,7 +32,13 @@ const router = Router()
  *       200:
  *         description: Daftar kategori berhasil diambil
  */
-router.get('/', validate(listCategoriesSchema), categoryController.listCategories)
+router.get(
+  '/',
+  authenticate,
+  authorize('ADMIN', 'EDITOR'),
+  validate(listCategoriesSchema),
+  categoryController.listCategories,
+)
 
 /**
  * @swagger
@@ -51,7 +57,13 @@ router.get('/', validate(listCategoriesSchema), categoryController.listCategorie
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/:id', validate(categoryIdParamSchema), categoryController.getCategory)
+router.get(
+  '/:id',
+  authenticate,
+  authorize('ADMIN', 'EDITOR'),
+  validate(categoryIdParamSchema),
+  categoryController.getCategory,
+)
 
 /**
  * @swagger

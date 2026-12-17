@@ -9,11 +9,13 @@ export const listMessagesSchema = {
 }
 
 export const sendMessageSchema = {
-  body: z.object({
-    recipientId: z.string().min(1, 'Penerima wajib dipilih'),
-    subject: z.string().trim().max(200).optional().nullable(),
-    body: z.string().trim().min(1, 'Isi pesan tidak boleh kosong').max(5000),
-  }),
+  body: z
+    .object({
+      recipientId: z.string().min(1, 'Penerima wajib dipilih').max(80),
+      subject: z.string().trim().max(200).optional().nullable(),
+      body: z.string().trim().min(1, 'Isi pesan tidak boleh kosong').max(5000),
+    })
+    .strict(),
 }
 
 export const messageIdParamSchema = {

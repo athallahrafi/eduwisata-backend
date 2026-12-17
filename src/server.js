@@ -3,9 +3,11 @@ import { env } from './config/env.js'
 import { prisma } from './config/prisma.js'
 import { initInstagramAutoRefresh } from './services/instagram.service.js'
 
-const server = app.listen(env.PORT, () => {
-  console.log(`Eduwisata API berjalan di http://localhost:${env.PORT}`)
-  console.log(`Swagger Docs tersedia di http://localhost:${env.PORT}/api-docs`)
+const server = app.listen(env.PORT, '0.0.0.0', () => {
+  console.log(`Eduwisata API berjalan di http://0.0.0.0:${env.PORT}`)
+  if (env.NODE_ENV !== 'production') {
+    console.log(`Swagger Docs tersedia di http://localhost:${env.PORT}/api-docs`)
+  }
   initInstagramAutoRefresh()
 })
 

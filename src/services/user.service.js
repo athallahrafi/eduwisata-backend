@@ -1,8 +1,22 @@
 import bcrypt from 'bcryptjs'
 import { prisma } from '../config/prisma.js'
 import { ApiError } from '../utils/ApiError.js'
+import { BCRYPT_SALT_ROUNDS } from '../utils/passwordPolicy.js'
 
 export const ONLINE_TIMEOUT_MS = 5 * 60 * 1000
+
+const SAFE_USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  avatar: true,
+  isActive: true,
+  isOnline: true,
+  lastActiveAt: true,
+  createdAt: true,
+  updatedAt: true,
+}
 
 export const isUserCurrentlyOnline = (user) => {
   if (!user?.isOnline || !user?.lastActiveAt) return false
@@ -39,7 +53,9 @@ export const listUsers = async ({ search, role } = {}) => {
 
   const rows = await prisma.user.findMany({
     where,
+    take: 200,
     orderBy: [{ createdAt: 'asc' }],
+    select: SAFE_USER_SELECT,
   })
 
   const items = rows.map(formatUserPublic)
@@ -52,8 +68,48 @@ export const listUsers = async ({ search, role } = {}) => {
   }
 }
 
+export const adminCreateUser = async ({ name, email, password, role = 'EDITOR', isActive = true }) => {
+  const normalizedEmail = email.trim().toLowerCase()
+  const existing = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true },
+  })
+  if (existing) {
+    throw ApiError.conflict('Email sudah terdaftar.', [
+      {
+        domain: 'users',
+        reason: 'duplicateEmail',
+        message: 'Gunakan alamat email lain.',
+        location: 'email',
+        locationType: 'body',
+      },
+    ])
+  }
+
+  const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS)
+  const created = await prisma.user.create({
+    data: {
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role,
+      isActive: Boolean(isActive),
+      isOnline: false,
+      lastActiveAt: null,
+      tokenVersion: 0,
+      activeSessionIp: null,
+    },
+    select: SAFE_USER_SELECT,
+  })
+
+  return formatUserPublic(created)
+}
+
 export const adminUpdateUser = async (adminId, targetId, payload) => {
-  const existing = await prisma.user.findUnique({ where: { id: targetId } })
+  const existing = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: SAFE_USER_SELECT,
+  })
   if (!existing) {
     throw ApiError.notFound('Pengguna tidak ditemukan.')
   }
@@ -71,24 +127,42 @@ export const adminUpdateUser = async (adminId, targetId, payload) => {
   if (payload.role !== undefined) data.role = payload.role
   if (payload.isActive !== undefined) data.isActive = payload.isActive
 
+  const roleChanged = payload.role !== undefined && payload.role !== existing.role
+  const deactivated = payload.isActive === false
+  if (roleChanged || deactivated) {
+    data.isOnline = false
+    data.activeSessionIp = null
+    data.tokenVersion = { increment: 1 }
+  }
+
   const updated = await prisma.user.update({
     where: { id: targetId },
     data,
+    select: SAFE_USER_SELECT,
   })
 
   return formatUserPublic(updated)
 }
 
 export const adminResetPassword = async (targetId, newPassword) => {
-  const existing = await prisma.user.findUnique({ where: { id: targetId } })
+  const existing = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true },
+  })
   if (!existing) {
     throw ApiError.notFound('Pengguna tidak ditemukan.')
   }
 
-  const passwordHash = await bcrypt.hash(newPassword, 10)
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS)
   await prisma.user.update({
     where: { id: targetId },
-    data: { passwordHash },
+    data: {
+      passwordHash,
+      isOnline: false,
+      activeSessionIp: null,
+      tokenVersion: { increment: 1 },
+    },
+    select: { id: true },
   })
 
   return {
@@ -102,7 +176,10 @@ export const adminDeleteUser = async (adminId, targetId) => {
     throw ApiError.badRequest('Anda tidak dapat menghapus akun Anda sendiri.')
   }
 
-  const existing = await prisma.user.findUnique({ where: { id: targetId } })
+  const existing = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true },
+  })
   if (!existing) {
     throw ApiError.notFound('Pengguna tidak ditemukan.')
   }

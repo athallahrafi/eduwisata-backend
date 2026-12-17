@@ -3,6 +3,7 @@ import * as userController from '../controllers/user.controller.js'
 import { authenticate, authorize } from '../middlewares/auth.js'
 import { validate } from '../middlewares/validate.js'
 import {
+  adminCreateUserSchema,
   adminResetPasswordSchema,
   adminUpdateUserSchema,
   listUsersSchema,
@@ -11,7 +12,16 @@ import {
 
 const router = Router()
 
+// Editor diperbolehkan hanya untuk melihat daftar pengguna; pembuatan/ubah/reset/hapus khusus ADMIN
 router.get('/', authenticate, validate(listUsersSchema), userController.listUsers)
+
+router.post(
+  '/',
+  authenticate,
+  authorize('ADMIN'),
+  validate(adminCreateUserSchema),
+  userController.createUser,
+)
 
 router.put(
   '/:id',

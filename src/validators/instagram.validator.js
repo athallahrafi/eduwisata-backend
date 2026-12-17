@@ -42,21 +42,24 @@ export const updateInstagramSettingsSchema = {
       useCustomProfileLabels: z.boolean().optional(),
       visible: z.boolean().optional(),
     })
+    .strict()
     .refine((data) => Object.keys(data).length > 0, {
       message: 'Minimal satu pengaturan Instagram harus disertakan.',
     }),
 }
 
 export const saveInstagramTokenSchema = {
-  body: z.object({
-    accessToken: z
-      .string()
-      .trim()
-      .min(20, 'IG_ACCESS_TOKEN minimal 20 karakter.')
-      .max(1024, 'IG_ACCESS_TOKEN maksimal 1024 karakter.')
-      .refine((val) => !/\s/.test(val), {
-        message: 'IG_ACCESS_TOKEN tidak boleh mengandung spasi atau baris baru.',
-      }),
-    expiresInDays: z.coerce.number().int().min(1).max(365).optional().default(60),
-  }),
+  body: z
+    .object({
+      accessToken: z
+        .string()
+        .trim()
+        .min(20, 'IG_ACCESS_TOKEN minimal 20 karakter.')
+        .max(1024, 'IG_ACCESS_TOKEN maksimal 1024 karakter.')
+        .refine((val) => !/\s/.test(val), {
+          message: 'IG_ACCESS_TOKEN tidak boleh mengandung spasi atau baris baru.',
+        }),
+      expiresInDays: z.coerce.number().int().min(1).max(365).optional().default(60),
+    })
+    .strict(),
 }

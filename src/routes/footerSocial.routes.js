@@ -6,21 +6,16 @@ import { updateFooterSocialsSchema } from '../validators/footerSocial.validator.
 
 const router = Router()
 
-router.get('/', authenticate, authorize('ADMIN', 'EDITOR'), footerSocialController.getFooterSocials)
+router.get('/', authenticate, authorize('ADMIN'), footerSocialController.getFooterSocials)
 
 router.put(
   '/',
   authenticate,
-  authorize('ADMIN', 'EDITOR'),
+  authorize('ADMIN'),
   validate(updateFooterSocialsSchema),
   footerSocialController.updateFooterSocials,
 )
 
-router.post(
-  '/reset',
-  authenticate,
-  authorize('ADMIN', 'EDITOR'),
-  footerSocialController.resetFooterSocials,
-)
+router.post('/reset', authenticate, authorize('ADMIN'), footerSocialController.resetFooterSocials)
 
 export default router

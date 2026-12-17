@@ -102,6 +102,8 @@ describe('Footer Socials HTTP Routes (Public, Auth & Validation)', () => {
       isActive: true,
       isOnline: true,
       lastActiveAt: new Date(),
+      tokenVersion: 0,
+      activeSessionIp: '127.0.0.1',
     })
     prisma.siteSetting.findUnique = async ({ where }) => settingsMap.get(where.key) || null
     prisma.siteSetting.upsert = async ({ where, update, create }) => {
@@ -115,9 +117,15 @@ describe('Footer Socials HTTP Routes (Public, Auth & Validation)', () => {
     prisma.notification.create = async ({ data }) => ({ id: 'notif_fs', ...data })
 
     validAdminToken = jwt.sign(
-      { sub: 'usr_test_admin', email: 'admin@eduwisata.id', role: 'ADMIN' },
+      {
+        sub: 'usr_test_admin',
+        email: 'admin@eduwisata.id',
+        role: 'ADMIN',
+        ver: 0,
+        ip: '127.0.0.1',
+      },
       env.JWT_SECRET,
-      { expiresIn: '1h' },
+      { algorithm: 'HS256', expiresIn: '1h' },
     )
 
     await new Promise((resolve) => {

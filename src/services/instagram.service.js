@@ -12,6 +12,7 @@ import { ApiError } from '../utils/ApiError.js'
 import { recordActivity } from './notification.service.js'
 
 const SETTINGS_KEY = 'instagram_settings'
+const TOKEN_SETTING_KEY = 'instagram_oauth_token'
 const MAX_POSTS = 5
 const DEFAULT_LIMIT = 5
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
@@ -25,7 +26,6 @@ const ALLOWED_EXT_BY_MIME = {
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
-  'image/svg+xml': '.svg',
 }
 
 export const parseInstagramLimit = (rawLimit) => {
@@ -138,7 +138,17 @@ export const createInstagramService = ({
         return parsed
       }
     } catch {
-      // File belum ada atau tidak valid -> fallback ke env
+      // File belum ada atau tidak valid -> cek database SiteSetting
+    }
+
+    try {
+      const row = await db.siteSetting.findUnique({ where: { key: TOKEN_SETTING_KEY } })
+      const val = row?.value
+      if (val && typeof val.accessToken === 'string' && val.accessToken.trim()) {
+        return val
+      }
+    } catch {
+      // Database belum siap atau tabel belum tersedia -> fallback ke env
     }
 
     if (config.IG_ACCESS_TOKEN && config.IG_ACCESS_TOKEN.trim()) {
@@ -158,13 +168,35 @@ export const createInstagramService = ({
   }
 
   const writeTokenFile = async (tokenData) => {
-    await fs.mkdir(path.dirname(tokenStorePath), { recursive: true })
-    await fs.writeFile(tokenStorePath, JSON.stringify(tokenData, null, 2), { mode: 0o600 })
-    await fs.chmod(tokenStorePath, 0o600).catch(() => {})
+    try {
+      await db.siteSetting.upsert({
+        where: { key: TOKEN_SETTING_KEY },
+        update: { value: tokenData },
+        create: { key: TOKEN_SETTING_KEY, value: tokenData },
+      })
+    } catch {
+      // Jangan gagalkan penulisan lokal bila DB mock tidak aktif
+    }
+    try {
+      await fs.mkdir(path.dirname(tokenStorePath), { recursive: true })
+      await fs.writeFile(tokenStorePath, JSON.stringify(tokenData, null, 2), { mode: 0o600 })
+      await fs.chmod(tokenStorePath, 0o600).catch(() => {})
+    } catch {
+      // Filesystem ephemeral/read-only pada platform cloud tetap aman karena token sudah tersimpan di DB
+    }
   }
 
   const removeTokenFile = async () => {
     await fs.rm(tokenStorePath, { force: true }).catch(() => {})
+    try {
+      await db.siteSetting.upsert({
+        where: { key: TOKEN_SETTING_KEY },
+        update: { value: {} },
+        create: { key: TOKEN_SETTING_KEY, value: {} },
+      })
+    } catch {
+      // Abaikan jika DB belum tersedia
+    }
     memoryCache = null
     lastRefreshError = ''
   }

@@ -38,7 +38,13 @@ const router = Router()
  *       200:
  *         description: Daftar artikel berhasil diambil
  */
-router.get('/', validate(listArticlesSchema), articleController.listArticles)
+router.get(
+  '/',
+  authenticate,
+  authorize('ADMIN', 'EDITOR'),
+  validate(listArticlesSchema),
+  articleController.listArticles,
+)
 
 /**
  * @swagger
@@ -57,7 +63,13 @@ router.get('/', validate(listArticlesSchema), articleController.listArticles)
  *       404:
  *         $ref: '#/components/responses/NotFound'
  */
-router.get('/:id', validate(articleIdParamSchema), articleController.getArticle)
+router.get(
+  '/:id',
+  authenticate,
+  authorize('ADMIN', 'EDITOR'),
+  validate(articleIdParamSchema),
+  articleController.getArticle,
+)
 
 /**
  * @swagger

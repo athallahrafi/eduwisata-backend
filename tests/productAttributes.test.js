@@ -54,6 +54,8 @@ describe('Product Categories (Anggrek & Madu Lanceng) & Attribute Validation', (
       isActive: true,
       isOnline: true,
       lastActiveAt: new Date(),
+      tokenVersion: 0,
+      activeSessionIp: '127.0.0.1',
     })
 
     prisma.category.findUnique = async ({ where }) => {
@@ -168,9 +170,15 @@ describe('Product Categories (Anggrek & Madu Lanceng) & Attribute Validation', (
     prisma.notification.create = async ({ data }) => ({ id: 'notif_pa', ...data })
 
     validAdminToken = jwt.sign(
-      { sub: 'usr_test_admin', email: 'admin@eduwisata.id', role: 'ADMIN' },
+      {
+        sub: 'usr_test_admin',
+        email: 'admin@eduwisata.id',
+        role: 'ADMIN',
+        ver: 0,
+        ip: '127.0.0.1',
+      },
       env.JWT_SECRET,
-      { expiresIn: '1h' },
+      { algorithm: 'HS256', expiresIn: '1h' },
     )
 
     await new Promise((resolve) => {
