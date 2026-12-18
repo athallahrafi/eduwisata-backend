@@ -1,9 +1,37 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import net from 'node:net'
+import path from 'node:path'
 import sharp from 'sharp'
 import app from '../src/app.js'
+import { env } from '../src/config/env.js'
 import { prisma } from '../src/config/prisma.js'
-import { deleteObject } from '../src/storage/index.js'
+import { BUCKETS, deleteObject } from '../src/storage/index.js'
+import { installInMemoryApiPrisma } from './helpers/inMemoryPrisma.js'
+
+const isPostgresTcpReachable = (rawDatabaseUrl, timeoutMs = 300) =>
+  new Promise((resolve) => {
+    let parsed
+    try {
+      parsed = new URL(rawDatabaseUrl)
+    } catch {
+      resolve(false)
+      return
+    }
+    const host = parsed.hostname || '127.0.0.1'
+    const port = Number(parsed.port || 5432)
+    const socket = net.createConnection({ host, port })
+    const finish = (ok) => {
+      socket.removeAllListeners()
+      socket.destroy()
+      resolve(ok)
+    }
+    socket.setTimeout(timeoutMs)
+    socket.once('connect', () => finish(true))
+    socket.once('error', () => finish(false))
+    socket.once('timeout', () => finish(false))
+  })
 
 let server
 let baseUrl
@@ -16,8 +44,16 @@ let uploadedKey
 let uploadedAssetId
 let createdEditorId
 let createdMessageIds = []
+let restoreMockPrisma = null
 
 before(async () => {
+  if (process.env.TEST_REQUIRE_REAL_DB !== 'true') {
+    const dbReachable = await isPostgresTcpReachable(env.DATABASE_URL)
+    if (!dbReachable) {
+      restoreMockPrisma = await installInMemoryApiPrisma(prisma)
+    }
+  }
+
   await new Promise((resolve) => {
     server = app.listen(0, () => {
       const { port } = server.address()
@@ -54,8 +90,15 @@ after(async () => {
   if (uploadedKey) {
     await deleteObject({ visibility: 'PUBLIC', key: uploadedKey }).catch(() => {})
   }
+  if (env.STORAGE_DRIVER === 'local' && env.STORAGE_LOCAL_ROOT === 'storage-test') {
+    await fs.rm(path.resolve(process.cwd(), 'storage-test'), { recursive: true, force: true }).catch(() => {})
+  }
   await new Promise((resolve) => server.close(resolve))
-  await prisma.$disconnect()
+  if (restoreMockPrisma) {
+    restoreMockPrisma()
+  } else {
+    await prisma.$disconnect()
+  }
 })
 
 describe('Eduwisata Belik Ayu RESTful API', () => {
@@ -347,11 +390,16 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
       body: form,
     })
     const uploadJson = await uploadRes.json()
+    if (uploadJson?.data?.key) {
+      uploadedKey = uploadJson.data.key
+    }
+    if (uploadJson?.data?.assetId) {
+      uploadedAssetId = uploadJson.data.assetId
+    }
     assert.equal(uploadRes.status, 201)
+    assert.equal(uploadJson.data.bucket, BUCKETS.PUBLIC)
     assert.equal(uploadJson.data.mimeType, 'image/webp')
     assert.ok(uploadJson.data.key.startsWith('products/'))
-    uploadedKey = uploadJson.data.key
-    uploadedAssetId = uploadJson.data.assetId || null
 
     const fetchUrl = uploadJson.data.url.startsWith('http')
       ? uploadJson.data.url
@@ -529,12 +577,27 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     assert.equal(inboxRes.status, 200)
     assert.ok(inboxJson.data.items.some((m) => m.id === msgJson.data.id))
 
-    // 6. Editor logs out -> isCurrentlyOnline becomes false
+    // 6. Editor cannot perform admin actions while active (403)
+    const forbiddenRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
+      method: 'PUT',
+      headers: editorHeaders,
+      body: JSON.stringify({ role: 'ADMIN' }),
+    })
+    assert.equal(forbiddenRes.status, 403)
+
+    // 7. Editor logs out -> isCurrentlyOnline becomes false and old JWT is revoked (401)
     const logoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
       method: 'POST',
       headers: editorHeaders,
     })
     assert.equal(logoutRes.status, 200)
+
+    const postLogoutRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
+      method: 'PUT',
+      headers: editorHeaders,
+      body: JSON.stringify({ role: 'ADMIN' }),
+    })
+    assert.equal(postLogoutRes.status, 401)
 
     const usersRes = await fetch(`${baseUrl}/api/v1/users`, {
       headers: adminHeaders,
@@ -546,13 +609,7 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
     assert.equal(editorUser.isCurrentlyOnline, false)
     assert.ok(editorUser.lastActiveAt)
 
-    // 7. Editor cannot perform admin actions (403), Admin can reset password, change role, and delete user
-    const forbiddenRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
-      method: 'PUT',
-      headers: editorHeaders,
-      body: JSON.stringify({ role: 'ADMIN' }),
-    })
-    assert.equal(forbiddenRes.status, 403)
+    // 8. Admin can change role, reset password, and delete user
 
     const roleRes = await fetch(`${baseUrl}/api/v1/users/${createdEditorId}`, {
       method: 'PUT',

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { z } from 'zod'
 import { validateEnv } from '../src/config/env.js'
 
 const baseValid = {
@@ -22,11 +23,11 @@ describe('Environment & Supabase Connection Schema Validation', () => {
       ...baseValid,
       NODE_ENV: 'production',
       DATABASE_URL:
-        'postgresql://postgres.berctupoeiapgjjcjvjb:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require&connection_limit=5',
+        'postgresql://postgres.exampleprojectref01:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require&connection_limit=5',
       DIRECT_URL:
-        'postgresql://postgres.berctupoeiapgjjcjvjb:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require',
+        'postgresql://postgres.exampleprojectref01:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require',
       STORAGE_DRIVER: 'supabase',
-      SUPABASE_URL: 'https://berctupoeiapgjjcjvjb.supabase.co',
+      SUPABASE_URL: 'https://exampleprojectref01.supabase.co',
       SUPABASE_SERVICE_ROLE_KEY: 'service-role-secret-key',
     })
     assert.equal(res.success, true)
@@ -36,20 +37,20 @@ describe('Environment & Supabase Connection Schema Validation', () => {
     const res = validateEnv({
       ...baseValid,
       DATABASE_URL:
-        'postgresql://postgres.berctupoeiapgjjcjvjb:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?sslmode=require',
+        'postgresql://postgres.exampleprojectref01:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?sslmode=require',
     })
     assert.equal(res.success, false)
-    assert.ok(res.error.flatten().fieldErrors.DATABASE_URL?.[0]?.includes('pgbouncer=true'))
+    assert.ok(z.flattenError(res.error).fieldErrors.DATABASE_URL?.[0]?.includes('pgbouncer=true'))
   })
 
   it('rejects DIRECT_URL pointing to transaction pooler port 6543', () => {
     const res = validateEnv({
       ...baseValid,
       DIRECT_URL:
-        'postgresql://postgres.berctupoeiapgjjcjvjb:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?pgbouncer=true',
+        'postgresql://postgres.exampleprojectref01:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?pgbouncer=true',
     })
     assert.equal(res.success, false)
-    assert.ok(res.error.flatten().fieldErrors.DIRECT_URL?.[0]?.includes('6543'))
+    assert.ok(z.flattenError(res.error).fieldErrors.DIRECT_URL?.[0]?.includes('6543'))
   })
 
   it('rejects production Supabase URLs without sslmode=require and missing Supabase storage keys', () => {
@@ -57,16 +58,52 @@ describe('Environment & Supabase Connection Schema Validation', () => {
       ...baseValid,
       NODE_ENV: 'production',
       DATABASE_URL:
-        'postgresql://postgres.berctupoeiapgjjcjvjb:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?pgbouncer=true',
+        'postgresql://postgres.exampleprojectref01:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:6543/postgres?pgbouncer=true',
       DIRECT_URL:
-        'postgresql://postgres.berctupoeiapgjjcjvjb:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:5432/postgres',
+        'postgresql://postgres.exampleprojectref01:SecretPass123@aws-1-eu-west-2.pooler.supabase.com:5432/postgres',
       STORAGE_DRIVER: 'supabase',
     })
     assert.equal(res.success, false)
-    const fields = res.error.flatten().fieldErrors
+    const fields = z.flattenError(res.error).fieldErrors
     assert.ok(fields.DATABASE_URL?.length)
     assert.ok(fields.DIRECT_URL?.length)
     assert.ok(fields.SUPABASE_URL?.length)
     assert.ok(fields.SUPABASE_SERVICE_ROLE_KEY?.length)
+  })
+
+  it('validates bucket names, defaults blank bucket vars safely, and rejects identical public/private buckets', () => {
+    const blankBuckets = validateEnv({
+      ...baseValid,
+      STORAGE_BUCKET_PUBLIC: '   ',
+      STORAGE_BUCKET_PRIVATE: '',
+    })
+    assert.equal(blankBuckets.success, true)
+    assert.equal(blankBuckets.data.STORAGE_BUCKET_PUBLIC, 'media-public')
+    assert.equal(blankBuckets.data.STORAGE_BUCKET_PRIVATE, 'docs-private')
+
+    const duplicateBuckets = validateEnv({
+      ...baseValid,
+      STORAGE_BUCKET_PUBLIC: 'media-public',
+      STORAGE_BUCKET_PRIVATE: 'media-public',
+    })
+    assert.equal(duplicateBuckets.success, false)
+    assert.ok(z.flattenError(duplicateBuckets.error).fieldErrors.STORAGE_BUCKET_PRIVATE?.length)
+
+    const invalidBucketChars = validateEnv({
+      ...baseValid,
+      STORAGE_BUCKET_PUBLIC: 'Media/Public!',
+    })
+    assert.equal(invalidBucketChars.success, false)
+    assert.ok(z.flattenError(invalidBucketChars.error).fieldErrors.STORAGE_BUCKET_PUBLIC?.length)
+
+    const supabaseDevMissingKeys = validateEnv({
+      ...baseValid,
+      NODE_ENV: 'development',
+      STORAGE_DRIVER: 'supabase',
+    })
+    assert.equal(supabaseDevMissingKeys.success, false)
+    const supaFields = z.flattenError(supabaseDevMissingKeys.error).fieldErrors
+    assert.ok(supaFields.SUPABASE_URL?.length)
+    assert.ok(supaFields.SUPABASE_SERVICE_ROLE_KEY?.length)
   })
 })

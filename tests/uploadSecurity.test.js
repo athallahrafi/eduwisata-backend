@@ -7,7 +7,15 @@ import sharp from 'sharp'
 import app from '../src/app.js'
 import { env } from '../src/config/env.js'
 import { prisma } from '../src/config/prisma.js'
-import { buildKey, deleteObject, localFilePath } from '../src/storage/index.js'
+import {
+  BUCKETS,
+  bucketOf,
+  buildKey,
+  deleteObject,
+  localFilePath,
+  publicUrl,
+  signedUrl,
+} from '../src/storage/index.js'
 import { inspectFile } from '../src/storage/policy.js'
 
 describe('Upload Security, Storage Policy, Magic Bytes & Health Probes', () => {
@@ -109,6 +117,12 @@ describe('Upload Security, Storage Policy, Magic Bytes & Health Probes', () => {
     for (const key of createdKeys) {
       await deleteObject({ visibility: 'PUBLIC', key }).catch(() => {})
     }
+    if (env.STORAGE_DRIVER === 'local' && env.STORAGE_LOCAL_ROOT === 'storage-test') {
+      fs.rmSync(localFilePath('PUBLIC', 'products/probe.webp').replace(/\/public\/products\/probe\.webp$/, ''), {
+        recursive: true,
+        force: true,
+      })
+    }
     prisma.user.findUnique = originals.userFindUnique
     prisma.fileAsset.create = originals.fileAssetCreate
     prisma.$queryRaw = originals.queryRaw
@@ -177,21 +191,30 @@ describe('Upload Security, Storage Policy, Magic Bytes & Health Probes', () => {
       blob: new Blob([pngBuffer], { type: 'image/png' }),
       filename: '../../etc/passwd.png',
     })
+    if (res.json?.data?.key) {
+      createdKeys.push(res.json.data.key)
+    }
 
     assert.equal(res.status, 201)
     assert.equal(res.json.apiVersion, env.API_VERSION)
     assert.equal(res.json.context, 'eduwisata.uploads.image')
     assert.equal(res.json.data.kind, 'eduwisata#uploadedFile')
+    assert.equal(res.json.data.bucket, BUCKETS.PUBLIC)
     assert.equal(res.json.data.mimeType, 'image/webp')
     assert.match(res.json.data.key, /^products\/\d{4}\/\d{2}\/[0-9a-f-]+\.webp$/)
     assert.equal(res.json.data.key.includes('..'), false)
-    assert.ok(res.json.data.url.includes('/media/products/'))
+    if (env.STORAGE_DRIVER === 'supabase') {
+      assert.ok(
+        res.json.data.url.includes(`/storage/v1/object/public/${BUCKETS.PUBLIC}/products/`),
+      )
+    } else {
+      assert.ok(res.json.data.url.includes('/media/products/'))
+    }
     assert.ok(res.json.data.assetId)
-
-    createdKeys.push(res.json.data.key)
 
     const savedAsset = fileAssets.get(res.json.data.assetId)
     assert.ok(savedAsset)
+    assert.equal(savedAsset.bucket, BUCKETS.PUBLIC)
     assert.equal(savedAsset.ownerId, 'usr_upload_admin')
     assert.equal(savedAsset.visibility, 'PUBLIC')
     assert.equal(savedAsset.entity, 'products')
@@ -269,8 +292,11 @@ describe('Upload Security, Storage Policy, Magic Bytes & Health Probes', () => {
       blob: new Blob([pngBuffer], { type: 'image/png' }),
       filename: 'article-cover.png',
     })
+    if (allowed.json?.data?.key) {
+      createdKeys.push(allowed.json.data.key)
+    }
     assert.equal(allowed.status, 201)
-    createdKeys.push(allowed.json.data.key)
+    assert.equal(allowed.json.data.bucket, BUCKETS.PUBLIC)
   })
 
   it('compensates by deleting written object if prisma.fileAsset.create fails', async () => {
@@ -316,6 +342,55 @@ describe('Upload Security, Storage Policy, Magic Bytes & Health Probes', () => {
     assert.throws(() => buildKey({ visibility: 'PRIVATE', entity: 'reports', ownerId: '', ext: 'pdf' }))
     assert.throws(() => buildKey({ visibility: 'PUBLIC', entity: 'invalid_entity', ext: 'webp' }))
     assert.throws(() => buildKey({ visibility: 'PUBLIC', entity: 'products', ext: 'svg' }))
+    assert.throws(() => buildKey({ visibility: 'public', entity: 'products', ext: 'webp' }))
     assert.throws(() => localFilePath('PUBLIC', '../../etc/passwd'))
+    assert.throws(() => localFilePath('UNKNOWN', 'products/2026/12/a.webp'))
+  })
+
+  it('enforces PUBLIC vs PRIVATE bucket separation and builds driver-specific URLs accurately', async () => {
+    assert.notEqual(BUCKETS.PUBLIC, BUCKETS.PRIVATE)
+    assert.equal(bucketOf('PUBLIC'), BUCKETS.PUBLIC)
+    assert.equal(bucketOf('PRIVATE'), BUCKETS.PRIVATE)
+    assert.throws(() => bucketOf('public'))
+
+    const origDriver = env.STORAGE_DRIVER
+    const origBaseUrl = env.PUBLIC_MEDIA_BASE_URL
+    const origSupaUrl = env.SUPABASE_URL
+    const origSupaKey = env.SUPABASE_SERVICE_ROLE_KEY
+    const origPrivBucket = env.STORAGE_BUCKET_PRIVATE
+
+    try {
+      env.STORAGE_DRIVER = 'local'
+      env.PUBLIC_MEDIA_BASE_URL = ''
+      assert.equal(
+        publicUrl('products/2026/12/sample.webp', 'http://127.0.0.1:45555'),
+        'http://127.0.0.1:45555/media/products/2026/12/sample.webp',
+      )
+      assert.equal(await signedUrl('reports/usr_1/2026/12/report.pdf', 60), null)
+
+      env.PUBLIC_MEDIA_BASE_URL = 'https://cdn.eduwisata.id/media/'
+      assert.equal(
+        publicUrl('/products/2026/12/sample.webp'),
+        'https://cdn.eduwisata.id/media/products/2026/12/sample.webp',
+      )
+
+      env.STORAGE_DRIVER = 'supabase'
+      env.SUPABASE_URL = 'https://example-project.supabase.co'
+      env.SUPABASE_SERVICE_ROLE_KEY = 'dummy-service-role-key-for-url-construction'
+      assert.equal(
+        publicUrl('products/2026/12/sample.webp'),
+        `https://example-project.supabase.co/storage/v1/object/public/${BUCKETS.PUBLIC}/products/2026/12/sample.webp`,
+      )
+
+      // Collision guard if PUBLIC and PRIVATE buckets are forced equal at runtime
+      env.STORAGE_BUCKET_PRIVATE = BUCKETS.PUBLIC
+      assert.throws(() => bucketOf('PRIVATE'), /tidak boleh sama/)
+    } finally {
+      env.STORAGE_DRIVER = origDriver
+      env.PUBLIC_MEDIA_BASE_URL = origBaseUrl
+      env.SUPABASE_URL = origSupaUrl
+      env.SUPABASE_SERVICE_ROLE_KEY = origSupaKey
+      env.STORAGE_BUCKET_PRIVATE = origPrivBucket
+    }
   })
 })

@@ -18,7 +18,7 @@ export const adminCreateUserSchema = {
   body: z
     .object({
       name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(120),
-      email: z.string().trim().email('Format email tidak valid').max(191),
+      email: z.string().trim().max(191).pipe(z.email('Format email tidak valid')),
       password: strongPasswordSchema,
       role: z.enum(['ADMIN', 'EDITOR']).default('EDITOR'),
       isActive: z.boolean().optional().default(true),

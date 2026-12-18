@@ -1,12 +1,15 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import app from '../src/app.js'
+import { prisma } from '../src/config/prisma.js'
 import { isValidStore } from '../src/services/store.service.js'
 
 let server
 let baseUrl
+const originalSiteSettingFindUnique = prisma.siteSetting.findUnique
 
 before(async () => {
+  prisma.siteSetting.findUnique = async () => null
   await new Promise((resolve) => {
     server = app.listen(0, () => {
       const { port } = server.address()
@@ -17,6 +20,7 @@ before(async () => {
 })
 
 after(async () => {
+  prisma.siteSetting.findUnique = originalSiteSettingFindUnique
   await new Promise((resolve) => server.close(resolve))
 })
 

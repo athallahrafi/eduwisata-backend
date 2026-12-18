@@ -1,5 +1,47 @@
-import 'dotenv/config'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
 import { z } from 'zod'
+
+const BACKEND_ROOT = fileURLToPath(new URL('../../', import.meta.url))
+
+const findExistingFile = (filename) => {
+  const fromCwd = path.resolve(process.cwd(), filename)
+  if (fs.existsSync(fromCwd)) return fromCwd
+  const fromRoot = path.resolve(BACKEND_ROOT, filename)
+  if (fs.existsSync(fromRoot)) return fromRoot
+  return null
+}
+
+const resolveEnvFile = () => {
+  if (process.env.DOTENV_CONFIG_PATH) {
+    return path.resolve(process.cwd(), process.env.DOTENV_CONFIG_PATH)
+  }
+  if (process.env.NODE_ENV === 'test') {
+    const testEnvPath = findExistingFile('.env.test')
+    if (testEnvPath) return testEnvPath
+    const testExamplePath = findExistingFile('.env.test.example')
+    if (testExamplePath) return testExamplePath
+  }
+  return findExistingFile('.env') || path.resolve(BACKEND_ROOT, '.env')
+}
+
+dotenv.config({ path: resolveEnvFile() })
+
+const BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/
+
+const bucketNameSchema = (defaultName, label) =>
+  z
+    .string()
+    .optional()
+    .transform((val) => {
+      const trimmed = typeof val === 'string' ? val.trim() : ''
+      return trimmed === '' ? defaultName : trimmed
+    })
+    .refine((val) => BUCKET_NAME_REGEX.test(val), {
+      message: `${label} harus berupa nama bucket valid (3-63 karakter, huruf kecil, angka, titik, garis bawah, atau tanda hubung).`,
+    })
 
 const isSupabasePoolerHost = (hostname) => /\.pooler\.supabase\.com$/i.test(hostname)
 const isSupabaseHost = (hostname) => /supabase\.(co|com)$/i.test(hostname)
@@ -10,7 +52,7 @@ const validatePostgresUrl = (rawUrl, fieldName, data, ctx) => {
     parsedUrl = new URL(rawUrl)
   } catch {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: [fieldName],
       message: `${fieldName} harus berupa URI koneksi PostgreSQL yang valid.`,
     })
@@ -19,7 +61,7 @@ const validatePostgresUrl = (rawUrl, fieldName, data, ctx) => {
 
   if (!['postgres:', 'postgresql:'].includes(parsedUrl.protocol)) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: [fieldName],
       message: `${fieldName} wajib menggunakan skema postgresql:// atau postgres://.`,
     })
@@ -33,7 +75,7 @@ const validatePostgresUrl = (rawUrl, fieldName, data, ctx) => {
     parsedUrl.searchParams.get('pgbouncer') !== 'true'
   ) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: [fieldName],
       message:
         'DATABASE_URL Supabase Transaction Pooler (port 6543) wajib menyertakan parameter ?pgbouncer=true.',
@@ -46,7 +88,7 @@ const validatePostgresUrl = (rawUrl, fieldName, data, ctx) => {
     parsedUrl.port === '6543'
   ) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: [fieldName],
       message:
         'DIRECT_URL untuk migrasi tidak boleh memakai Transaction Pooler port 6543; gunakan Session Pooler port 5432 atau koneksi langsung.',
@@ -59,7 +101,7 @@ const validatePostgresUrl = (rawUrl, fieldName, data, ctx) => {
     parsedUrl.searchParams.get('sslmode') !== 'require'
   ) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: [fieldName],
       message: `${fieldName} produksi ke Supabase wajib menyertakan sslmode=require.`,
     })
@@ -87,8 +129,8 @@ export const envSchema = z
     PUBLIC_MEDIA_BASE_URL: z.string().default(''),
     SUPABASE_URL: z.string().default(''),
     SUPABASE_SERVICE_ROLE_KEY: z.string().default(''),
-    STORAGE_BUCKET_PUBLIC: z.string().default('media-public'),
-    STORAGE_BUCKET_PRIVATE: z.string().default('docs-private'),
+    STORAGE_BUCKET_PUBLIC: bucketNameSchema('media-public', 'STORAGE_BUCKET_PUBLIC'),
+    STORAGE_BUCKET_PRIVATE: bucketNameSchema('docs-private', 'STORAGE_BUCKET_PRIVATE'),
 
     // Konfigurasi Instagram API with Instagram Login (opsional saat fallback mode contoh)
     IG_APP_ID: z.string().default(''),
@@ -104,20 +146,53 @@ export const envSchema = z
     if (data.DIRECT_URL.trim() !== '') {
       validatePostgresUrl(data.DIRECT_URL.trim(), 'DIRECT_URL', data, ctx)
     }
-    if (data.NODE_ENV === 'production' && data.STORAGE_DRIVER === 'supabase') {
-      if (!data.SUPABASE_URL.trim()) {
+
+    if (data.STORAGE_BUCKET_PUBLIC === data.STORAGE_BUCKET_PRIVATE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORAGE_BUCKET_PRIVATE'],
+        message:
+          'STORAGE_BUCKET_PUBLIC dan STORAGE_BUCKET_PRIVATE harus menggunakan dua bucket yang berbeda.',
+      })
+    }
+
+    if (data.STORAGE_DRIVER === 'supabase') {
+      const rawSupabaseUrl = data.SUPABASE_URL.trim()
+      if (!rawSupabaseUrl) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['SUPABASE_URL'],
-          message: 'SUPABASE_URL wajib diisi saat NODE_ENV=production dan STORAGE_DRIVER=supabase.',
+          message: 'SUPABASE_URL wajib diisi saat STORAGE_DRIVER=supabase.',
         })
+      } else {
+        try {
+          const parsedSupabaseUrl = new URL(rawSupabaseUrl)
+          const allowedProtocols =
+            data.NODE_ENV === 'production' ? ['https:'] : ['http:', 'https:']
+          if (!allowedProtocols.includes(parsedSupabaseUrl.protocol)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['SUPABASE_URL'],
+              message:
+                data.NODE_ENV === 'production'
+                  ? 'SUPABASE_URL pada mode production wajib menggunakan https://.'
+                  : 'SUPABASE_URL wajib menggunakan http:// atau https://.',
+            })
+          }
+        } catch {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['SUPABASE_URL'],
+            message: 'SUPABASE_URL harus berupa URL yang valid.',
+          })
+        }
       }
+
       if (!data.SUPABASE_SERVICE_ROLE_KEY.trim()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['SUPABASE_SERVICE_ROLE_KEY'],
-          message:
-            'SUPABASE_SERVICE_ROLE_KEY wajib diisi saat NODE_ENV=production dan STORAGE_DRIVER=supabase.',
+          message: 'SUPABASE_SERVICE_ROLE_KEY wajib diisi saat STORAGE_DRIVER=supabase.',
         })
       }
     }
@@ -128,7 +203,7 @@ export const validateEnv = (rawEnv) => envSchema.safeParse(rawEnv)
 const parsed = validateEnv(process.env)
 
 if (!parsed.success) {
-  console.error('Konfigurasi environment tidak valid:', parsed.error.flatten().fieldErrors)
+  console.error('Konfigurasi environment tidak valid:', z.flattenError(parsed.error).fieldErrors)
   process.exit(1)
 }
 

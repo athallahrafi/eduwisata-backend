@@ -43,7 +43,7 @@ export const createArticleSchema = {
       topic: z.string().trim().min(1).max(80).default('Umum'),
       tags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
       status: z.enum(['PUBLISHED', 'DRAFT']).default('DRAFT'),
-      publishedAt: z.string().datetime({ offset: true }).or(z.string().date()).optional().nullable(),
+      publishedAt: z.iso.datetime({ offset: true }).or(z.iso.date()).optional().nullable(),
     })
     .strict(),
 }
@@ -66,7 +66,7 @@ export const updateArticleSchema = {
       topic: z.string().trim().min(1).max(80).optional(),
       tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
       status: z.enum(['PUBLISHED', 'DRAFT']).optional(),
-      publishedAt: z.string().datetime({ offset: true }).or(z.string().date()).optional().nullable(),
+      publishedAt: z.iso.datetime({ offset: true }).or(z.iso.date()).optional().nullable(),
     })
     .strict()
     .refine((data) => Object.keys(data).length > 0, {

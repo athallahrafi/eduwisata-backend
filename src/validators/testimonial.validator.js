@@ -97,7 +97,7 @@ export const updateTestimonialSchema = {
 export const updateTestimonialVisibilitySchema = {
   body: z
     .object({
-      visible: z.boolean({ required_error: 'Status tampil testimoni wajib berupa boolean.' }),
+      visible: z.boolean({ error: 'Status tampil testimoni wajib berupa boolean.' }),
     })
     .strict(),
 }

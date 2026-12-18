@@ -293,5 +293,25 @@ describe('Testimonials HTTP Routes (Auth, Validation & Swagger)', () => {
     assert.equal(badSettingRes.status, 400)
     const badSettingJson = await badSettingRes.json()
     assert.equal(badSettingJson.error.status, 'INVALID_ARGUMENT')
+    assert.equal(
+      badSettingJson.error.errors[0]?.message,
+      'Status tampil testimoni wajib berupa boolean.',
+    )
+
+    const missingSettingRes = await fetch(`${baseUrl}/api/v1/testimonials/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({}),
+    })
+    assert.equal(missingSettingRes.status, 400)
+    const missingSettingJson = await missingSettingRes.json()
+    assert.equal(missingSettingJson.error.status, 'INVALID_ARGUMENT')
+    assert.equal(
+      missingSettingJson.error.errors[0]?.message,
+      'Status tampil testimoni wajib berupa boolean.',
+    )
   })
 })
