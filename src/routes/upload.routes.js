@@ -1,25 +1,10 @@
 import { Router } from 'express'
-import rateLimit from 'express-rate-limit'
 import * as uploadController from '../controllers/upload.controller.js'
-import { GOOGLE_STATUS } from '../constants/googleStatus.js'
 import { authenticate, authorize } from '../middlewares/auth.js'
+import { uploadLimiter } from '../middlewares/rateLimiter.js'
 import { uploadMemory } from '../storage/policy.js'
-import { sendError } from '../utils/apiResponse.js'
 
 const router = Router()
-
-const uploadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 40,
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: (_req, res) =>
-    sendError(res, {
-      httpCode: GOOGLE_STATUS.RESOURCE_EXHAUSTED.httpCode,
-      status: GOOGLE_STATUS.RESOURCE_EXHAUSTED.status,
-      message: 'Terlalu banyak unggahan dalam waktu singkat. Silakan coba beberapa saat lagi.',
-    }),
-})
 
 /**
  * @swagger

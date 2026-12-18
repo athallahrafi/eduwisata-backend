@@ -1,24 +1,28 @@
-# Eduwisata Belik Ayu - Backend API
+# Eduwisata Belik Ayu — Backend API (`eduwisata-backend`)
 
-RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) menggunakan **Express.js**, **PostgreSQL**, **Prisma ORM**, **Zod**, **JWT**, dan **Swagger (OpenAPI 3.0)** dengan standar format pesan **Google JSON Style Guide**.
+RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`eduwisata-page`) menggunakan **Express.js 4**, **PostgreSQL (Supabase)**, **Prisma ORM 6**, **Supabase Storage**, **Zod v4**, **JWT (HS256)**, **Multer + `file-type` + Sharp (WebP)**, dan **Swagger (OpenAPI 3.0)** dengan format respons standar **Google JSON Style Guide**.
 
 ## Prasyarat
-- Node.js >= 20
-- PostgreSQL >= 15
 
-## Setup & Menjalankan
+- **Node.js** `>= 22.x`
+- **PostgreSQL** `>= 15` (lokal atau Supabase Transaction/Session Pooler)
+- Akun **Supabase Storage** (saat `STORAGE_DRIVER=supabase`)
 
-1. Pastikan database PostgreSQL dibuat dan `.env` sesuai:
-   ```sql
-   CREATE DATABASE eduwisata_cms;
-   ```
-2. Install dependensi & generate Prisma client:
+## File Environment
+
+- `.env` — konfigurasi runtime lokal/staging/produksi (lihat [`.env.example`](./.env.example)).
+- `.env.test` — konfigurasi khusus pengujian terisolasi (`NODE_ENV=test`, `STORAGE_DRIVER=local`, `STORAGE_LOCAL_ROOT=storage-test`; lihat [`.env.test.example`](./.env.test.example)).
+
+## Setup & Menjalankan Lokal
+
+1. Instal dependensi & generate Prisma Client:
    ```bash
-   cd backend
+   cd eduwisata-backend
    npm install
    npm run prisma:generate
    ```
-3. Sinkronkan skema database & isi data awal (seed lokal) atau admin produksi:
+2. Salin `.env.example` menjadi `.env`, isi `DATABASE_URL`, `DIRECT_URL`, dan `JWT_SECRET` (minimal 32 karakter), lalu siapkan `.env.test` dari `.env.test.example`.
+3. Sinkronkan skema database & isi data awal:
    ```bash
    # Lingkungan dev lokal:
    npm run prisma:migrate
@@ -28,21 +32,76 @@ RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) men
    npm run prisma:deploy
    SEED_ADMIN_PASSWORD="<password-kuat-min-10-karakter>" npm run seed:admin
    ```
-4. Jalankan server development:
+4. Jika menggunakan `STORAGE_DRIVER=supabase`, buat dan verifikasi bucket (`media-public` & `docs-private`):
    ```bash
-   npm run dev
+   npm run storage:init
+   npm run storage:verify
+   ```
+5. Jalankan server development atau produksi:
+   ```bash
+   npm run dev    # development (--watch)
+   npm start      # produksi
    ```
 
-## Dokumentasi API (Swagger, nonaktif di produksi)
-- Swagger UI: `http://localhost:5000/api-docs`
-- OpenAPI JSON: `http://localhost:5000/api-docs.json`
+## Pengujian (`npm test`)
 
-## Akun Admin Awal
-- **Email default**: `admin@eduwisata.id`
-- **Password**: disetel melalui `SEED_ADMIN_PASSWORD` (dev default di `prisma/seed.js` hanya untuk lokal; produksi wajib `SEED_ADMIN_PASSWORD` kuat ≥ 10 karakter)
+```bash
+npm test
+```
+Menjalankan `NODE_ENV=test node --test tests/*.test.js` secara terisolasi menggunakan `.env.test` (atau fallback in-memory Prisma bila PostgreSQL test lokal di `127.0.0.1:5432` tidak aktif) tanpa menyentuh database maupun bucket Supabase produksi.
+
+## Dokumentasi API & Health Probes
+
+- **Health checks:**
+  - `GET /health` → `200 ok` (shallow probe untuk Render `healthCheckPath`)
+  - `GET /ready` → `200 ready` / `503 db unavailable` (mengecek koneksi PostgreSQL)
+  - `GET /api/v1/health` → status API & PostgreSQL dalam format Google JSON
+- **Swagger (otomatis nonaktif saat `NODE_ENV=production` atau `ENABLE_DOCS=false`):**
+  - Swagger UI: `/api-docs`
+  - OpenAPI JSON: `/api-docs.json`
+
+## Konfigurasi Produksi Render & CORS
+
+- **URL Produksi Backend:** `https://eduwisata-belik-ayu-api.onrender.com`
+- **Frontend Terhubung:** `https://eduwisata-page.vercel.app` dan `https://eduwisata-dashboard.vercel.app`
+
+Set environment variables penting pada service Render (lihat juga [`../render.yaml`](../render.yaml)):
+
+```env
+NODE_ENV=production
+ENABLE_DOCS=false
+CORS_ORIGINS=https://eduwisata-dashboard.vercel.app,https://eduwisata-page.vercel.app
+STORAGE_DRIVER=supabase
+STORAGE_BUCKET_PUBLIC=media-public
+STORAGE_BUCKET_PRIVATE=docs-private
+```
+
+> `parseOriginList()` di [`src/config/env.js`](./src/config/env.js) otomatis menormalkan trailing slash (`/`), spasi, dan tanda kutip pada `CORS_ORIGINS`, namun disarankan tetap menulis origin bersih tanpa `/` di dashboard Render.
+
+## Rate Limiting Berlapis (Tuned untuk Render Free Tier + Vercel Free Tier)
+
+Dikonfigurasi terpusat di [`src/middlewares/rateLimiter.js`](./src/middlewares/rateLimiter.js) dengan header standar `RateLimit-*`, respons `429 RESOURCE_EXHAUSTED`, dan `skip` untuk preflight `OPTIONS`:
+
+| Limiter | Cakupan | Window | Maksimum | Tujuan |
+| :--- | :--- | :---: | :---: | :--- |
+| `apiBurstLimiter` | `/api/*` | 1 menit | 60 req/IP | Menahan lonjakan burst agar 0.1 CPU & `connection_limit=5` tidak jenuh |
+| `apiGlobalLimiter` | `/api/*` | 15 menit | 240 req/IP | Membatasi trafik berkelanjutan sesuai kapasitas single-instance Free Tier |
+| `readyProbeLimiter` | `GET /ready` | 1 menit | 60 req/IP | Mencegah flood query `SELECT 1` ke PostgreSQL |
+| `loginLimiter` | `POST /api/v1/auth/login` | 15 menit | 10 gagal/IP | Anti brute-force login (`skipSuccessfulRequests: true`) |
+| `passwordLimiter` | `PUT /api/v1/auth/{profile,password}` | 15 menit | 10 gagal/IP | Anti brute-force verifikasi password (`skipSuccessfulRequests: true`) |
+| `uploadLimiter` | `POST /api/v1/uploads/image` | 15 menit | 20 req/IP | Melindungi RAM 512 MB saat pemrosesan gambar `sharp` WebP |
+| `instagramOAuthLimiter` | `/auth/instagram/callback`, `/api/v1/instagram/{oauth-url,refresh,token}` | 15 menit | 15 req/IP | Membatasi operasi OAuth & pemanggilan Meta Graph API |
+| `messageSendLimiter` | `POST /api/v1/messages` | 15 menit | 30 req/IP | Mencegah spam pesan internal CMS |
+| `userAdminWriteLimiter` | `POST /api/v1/users`, `POST /api/v1/users/:id/reset-password` | 15 menit | 25 req/IP | Membatasi operasi `bcrypt` cost 12 pada pembuatan/reset user |
+
+## Storage & Bucket Upload
+
+- **Driver:** `local` (`STORAGE_LOCAL_ROOT=storage`) untuk dev atau `supabase` untuk produksi (`media-public` untuk gambar publik tervalidasi magic bytes + WebP max 5 MB; `docs-private` untuk dokumen privat PDF max 10 MB via signed URL).
+- **Endpoint Upload:** `POST /api/v1/uploads/image?entity=<kategori>` (field multipart `image`), mewajibkan JWT dan membatasi entity admin-only (`testimonials`, `partners`, `instagram`) khusus `ADMIN`.
 
 ## Format Standar Pesan API (Google JSON Style Guide)
-- **Sukses**:
+
+- **Sukses:**
   ```json
   {
     "apiVersion": "1.0",
@@ -50,7 +109,7 @@ RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) men
     "data": { ... }
   }
   ```
-- **Error**:
+- **Error:**
   ```json
   {
     "apiVersion": "1.0",
@@ -73,27 +132,6 @@ RESTful API untuk CMS Admin (`eduwisata-dashboard`) dan Landing Page (`kkn`) men
 
 ## Endpoint Peta Lokasi Wisata (`/api/stores`)
 
-- `GET /api/health` → `{ "ok": true }`
+- `GET /api/health` → `{ "ok": true, "instagramConnected": ..., "oauthConfigured": ... }`
 - `GET /api/stores` → `{ "data": [...], "total": N }` (mendukung filter `?city=...`, `?q=...`)
-- `GET /api/stores/:id` → detail satu lokasi wisata atau `404` JSON jika tidak ditemukan.
-
-Data awal lokasi berada di `src/data/stores.js` dan dilayani melalui `src/services/store.service.js` (dengan validasi koordinat `lat` -90..90 dan `lng` -180..180). Untuk memindahkan ke database PostgreSQL/Prisma tanpa mengubah kontrak API, cukup ganti implementasi di `src/services/store.service.js`.
-
-### Contoh Skema Tabel `stores` (PostgreSQL)
-
-```sql
-CREATE TABLE stores (
-  id            SERIAL PRIMARY KEY,
-  name          VARCHAR(180) NOT NULL,
-  city          VARCHAR(120) NOT NULL DEFAULT '',
-  address       TEXT NOT NULL DEFAULT '',
-  phone         VARCHAR(50) NOT NULL DEFAULT '',
-  opening_hours VARCHAR(100) NOT NULL DEFAULT '',
-  lat           DECIMAL(10, 7) NOT NULL CHECK (lat BETWEEN -90 AND 90),
-  lng           DECIMAL(10, 7) NOT NULL CHECK (lng BETWEEN -180 AND 180),
-  photo_url     TEXT NOT NULL DEFAULT '',
-  route_url     TEXT NOT NULL DEFAULT '',
-  created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
-  updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
-);
-```
+- `GET /api/stores/:id` → detail lokasi wisata atau `404` JSON jika tidak ditemukan.

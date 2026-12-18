@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import * as userController from '../controllers/user.controller.js'
 import { authenticate, authorize } from '../middlewares/auth.js'
+import { userAdminWriteLimiter } from '../middlewares/rateLimiter.js'
 import { validate } from '../middlewares/validate.js'
 import {
   adminCreateUserSchema,
@@ -19,6 +20,7 @@ router.post(
   '/',
   authenticate,
   authorize('ADMIN'),
+  userAdminWriteLimiter,
   validate(adminCreateUserSchema),
   userController.createUser,
 )
@@ -35,6 +37,7 @@ router.post(
   '/:id/reset-password',
   authenticate,
   authorize('ADMIN'),
+  userAdminWriteLimiter,
   validate(adminResetPasswordSchema),
   userController.resetPassword,
 )

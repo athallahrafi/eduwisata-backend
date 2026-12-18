@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { z } from 'zod'
-import { validateEnv } from '../src/config/env.js'
+import { parseOriginList, validateEnv } from '../src/config/env.js'
 
 const baseValid = {
   NODE_ENV: 'development',
@@ -105,5 +105,16 @@ describe('Environment & Supabase Connection Schema Validation', () => {
     const supaFields = z.flattenError(supabaseDevMissingKeys.error).fieldErrors
     assert.ok(supaFields.SUPABASE_URL?.length)
     assert.ok(supaFields.SUPABASE_SERVICE_ROLE_KEY?.length)
+  })
+
+  it('normalizes CORS_ORIGINS entries by stripping trailing slashes, whitespace, and quotes', () => {
+    const normalized = parseOriginList(
+      'https://eduwisata-dashboard.vercel.app/, "https://eduwisata-page.vercel.app/", \'http://localhost:5173/\' , ',
+    )
+    assert.deepEqual(normalized, [
+      'https://eduwisata-dashboard.vercel.app',
+      'https://eduwisata-page.vercel.app',
+      'http://localhost:5173',
+    ])
   })
 })

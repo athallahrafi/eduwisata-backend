@@ -207,10 +207,22 @@ if (!parsed.success) {
   process.exit(1)
 }
 
-const parseOriginList = (raw) =>
+export const parseOriginList = (raw) =>
   String(raw || '')
     .split(',')
-    .map((origin) => origin.trim())
+    .map((entry) => entry.trim().replace(/^["']+|["']+$/g, '').trim())
+    .filter(Boolean)
+    .map((cleaned) => {
+      try {
+        const parsedUrl = new URL(cleaned)
+        if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+          return parsedUrl.origin
+        }
+      } catch {
+        // Fallback for non-URL entries
+      }
+      return cleaned.replace(/\/+$/, '')
+    })
     .filter(Boolean)
 
 export const env = {

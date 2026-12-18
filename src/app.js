@@ -4,14 +4,18 @@ import cors from 'cors'
 import helmet from 'helmet'
 import compression from 'compression'
 import morgan from 'morgan'
-import rateLimit from 'express-rate-limit'
 import swaggerUi from 'swagger-ui-express'
 
 import { env } from './config/env.js'
 import { prisma } from './config/prisma.js'
 import { swaggerSpec } from './config/swagger.js'
-import { GOOGLE_STATUS } from './constants/googleStatus.js'
-import { sendError, sendSuccess } from './utils/apiResponse.js'
+import { sendSuccess } from './utils/apiResponse.js'
+import {
+  apiBurstLimiter,
+  apiGlobalLimiter,
+  instagramOAuthLimiter,
+  readyProbeLimiter,
+} from './middlewares/rateLimiter.js'
 import { notFoundHandler } from './middlewares/notFound.js'
 import { errorHandler } from './middlewares/errorHandler.js'
 import * as instagramController from './controllers/instagram.controller.js'
@@ -58,25 +62,12 @@ if (env.NODE_ENV !== 'test') {
 app.use(express.json({ limit: '5mb' }))
 app.use(express.urlencoded({ extended: true, limit: '5mb' }))
 
-// Global API rate limiter
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: (req, res) => {
-    return sendError(res, {
-      httpCode: GOOGLE_STATUS.RESOURCE_EXHAUSTED.httpCode,
-      status: GOOGLE_STATUS.RESOURCE_EXHAUSTED.status,
-      message: 'Terlalu banyak permintaan. Silakan coba beberapa saat lagi.',
-    })
-  },
-})
-app.use('/api', limiter)
+// Global layered API rate limiters (burst 1m + sustained 15m)
+app.use('/api', apiBurstLimiter, apiGlobalLimiter)
 
 // Shallow health check (Render healthCheckPath) & DB readiness probe
 app.get('/health', (_req, res) => res.status(200).send('ok'))
-app.get('/ready', async (_req, res) => {
+app.get('/ready', readyProbeLimiter, async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`
     return res.status(200).send('ready')
@@ -138,7 +129,11 @@ app.get('/', (req, res) => {
 })
 
 // OAuth Instagram callback (OAuth start must be initiated from authenticated Admin CMS via /api/v1/instagram/oauth-url)
-app.get('/auth/instagram/callback', instagramController.handleInstagramOAuthCallback)
+app.get(
+  '/auth/instagram/callback',
+  instagramOAuthLimiter,
+  instagramController.handleInstagramOAuthCallback,
+)
 app.use('/api/v1', apiV1Routes)
 app.use('/api', storeRoutes)
 

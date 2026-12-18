@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import * as messageController from '../controllers/message.controller.js'
 import { authenticate } from '../middlewares/auth.js'
+import { messageSendLimiter } from '../middlewares/rateLimiter.js'
 import { validate } from '../middlewares/validate.js'
 import {
   listMessagesSchema,
@@ -18,7 +19,13 @@ router.get(
   validate(peerIdParamSchema),
   messageController.getConversation,
 )
-router.post('/', authenticate, validate(sendMessageSchema), messageController.sendMessage)
+router.post(
+  '/',
+  authenticate,
+  messageSendLimiter,
+  validate(sendMessageSchema),
+  messageController.sendMessage,
+)
 router.patch(
   '/:id/read',
   authenticate,
