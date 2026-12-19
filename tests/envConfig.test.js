@@ -117,4 +117,22 @@ describe('Environment & Supabase Connection Schema Validation', () => {
       'http://localhost:5173',
     ])
   })
+
+  it('defaults APP_MODE to "final", accepts "demo" / "final" case-insensitively, and rejects invalid values', () => {
+    const omitted = validateEnv(baseValid)
+    assert.equal(omitted.success, true)
+    assert.equal(omitted.data.APP_MODE, 'final')
+
+    const blank = validateEnv({ ...baseValid, APP_MODE: '   ' })
+    assert.equal(blank.success, true)
+    assert.equal(blank.data.APP_MODE, 'final')
+
+    const demoSpaced = validateEnv({ ...baseValid, APP_MODE: ' DEMO ' })
+    assert.equal(demoSpaced.success, true)
+    assert.equal(demoSpaced.data.APP_MODE, 'demo')
+
+    const invalid = validateEnv({ ...baseValid, APP_MODE: 'staging' })
+    assert.equal(invalid.success, false)
+    assert.ok(z.flattenError(invalid.error).fieldErrors.APP_MODE?.length)
+  })
 })

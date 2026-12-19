@@ -959,4 +959,106 @@ describe('Registration, Authentication, Single-IP RTO & Authorization Controls',
       401,
     )
   })
+
+  it('allows unlimited concurrent multi-device logins without cross-logout kickout when APP_MODE=demo, while preserving admin revocation', async () => {
+    const adminIp = '203.0.113.10'
+    const demoEmail = 'demo.peserta@eduwisata.id'
+    const demoPassword = 'DemoPeserta#2026'
+
+    const createDemoUser = await callApi('/api/v1/users', {
+      method: 'POST',
+      token: adminToken,
+      ip: adminIp,
+      body: {
+        name: 'Akun Demo Pelatihan',
+        email: demoEmail,
+        password: demoPassword,
+        role: 'EDITOR',
+      },
+    })
+    assert.equal(createDemoUser.status, 201)
+    const demoUserId = createDemoUser.json.data.id
+
+    const originalMode = env.APP_MODE
+    try {
+      env.APP_MODE = 'demo'
+
+      const ip1 = '198.51.100.10'
+      const ip2 = '198.51.100.20'
+      const ip3 = '198.51.100.30'
+
+      const login1 = await callApi('/api/v1/auth/login', {
+        method: 'POST',
+        ip: ip1,
+        body: { email: demoEmail, password: demoPassword },
+      })
+      const login2 = await callApi('/api/v1/auth/login', {
+        method: 'POST',
+        ip: ip2,
+        body: { email: demoEmail, password: demoPassword },
+      })
+      const login3 = await callApi('/api/v1/auth/login', {
+        method: 'POST',
+        ip: ip3,
+        body: { email: demoEmail, password: demoPassword },
+      })
+
+      assert.equal(login1.status, 200)
+      assert.equal(login2.status, 200)
+      assert.equal(login3.status, 200)
+
+      const token1 = login1.json.data.accessToken
+      const token2 = login2.json.data.accessToken
+      const token3 = login3.json.data.accessToken
+
+      // All 3 devices stay valid concurrently
+      assert.equal((await callApi('/api/v1/auth/me', { token: token1, ip: ip1 })).status, 200)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token2, ip: ip2 })).status, 200)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token3, ip: ip3 })).status, 200)
+
+      // Idle beyond SESSION_IDLE_TIMEOUT_MS does not expire tokens in demo mode
+      const demoUserRecord = db.users.get(demoUserId)
+      demoUserRecord.lastActiveAt = new Date(Date.now() - 10 * 60 * 1000)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token2, ip: ip2 })).status, 200)
+
+      // Device 1 logging out does not kick out Device 2 or Device 3
+      const logout1 = await callApi('/api/v1/auth/logout', {
+        method: 'POST',
+        token: token1,
+        ip: ip1,
+      })
+      assert.equal(logout1.status, 200)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token2, ip: ip2 })).status, 200)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token3, ip: ip3 })).status, 200)
+
+      // Admin password reset still revokes all active demo tokens immediately
+      const resetDemo = await callApi(`/api/v1/users/${demoUserId}/reset-password`, {
+        method: 'POST',
+        token: adminToken,
+        ip: adminIp,
+        body: { newPassword: 'DemoReset#2026' },
+      })
+      assert.equal(resetDemo.status, 200)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token2, ip: ip2 })).status, 401)
+      assert.equal((await callApi('/api/v1/auth/me', { token: token3, ip: ip3 })).status, 401)
+
+      // Switching back to final mode restores 409 single-IP enforcement
+      env.APP_MODE = 'final'
+      const finalLoginA = await callApi('/api/v1/auth/login', {
+        method: 'POST',
+        ip: ip1,
+        body: { email: demoEmail, password: 'DemoReset#2026' },
+      })
+      assert.equal(finalLoginA.status, 200)
+
+      const finalLoginB = await callApi('/api/v1/auth/login', {
+        method: 'POST',
+        ip: ip2,
+        body: { email: demoEmail, password: 'DemoReset#2026' },
+      })
+      assert.equal(finalLoginB.status, 409)
+    } finally {
+      env.APP_MODE = originalMode
+    }
+  })
 })

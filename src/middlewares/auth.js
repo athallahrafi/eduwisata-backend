@@ -55,32 +55,34 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     throw ApiError.unauthorized('Sesi token sudah dicabut. Silakan login kembali.')
   }
 
-  if (!user.isOnline || !user.activeSessionIp) {
-    throw ApiError.unauthorized('Sesi login tidak aktif. Silakan login kembali.')
-  }
-
   const now = new Date()
-  if (isSessionTimedOut(user, now.getTime())) {
-    await prisma.user
-      .update({
-        where: { id: user.id },
-        data: {
-          isOnline: false,
-          activeSessionIp: null,
-          tokenVersion: { increment: 1 },
-        },
-      })
-      .catch(() => {})
-    throw ApiError.unauthorized(
-      'Sesi Anda telah berakhir karena tidak aktif (RTO). Silakan login kembali.',
-    )
-  }
+  if (env.APP_MODE !== 'demo') {
+    if (!user.isOnline || !user.activeSessionIp) {
+      throw ApiError.unauthorized('Sesi login tidak aktif. Silakan login kembali.')
+    }
 
-  const clientIp = getClientIp(req)
-  if (!clientIp || user.activeSessionIp !== clientIp || (payload.ip && payload.ip !== clientIp)) {
-    throw ApiError.unauthorized(
-      'Sesi tidak valid untuk alamat IP saat ini. Hanya satu IP aktif yang diizinkan.',
-    )
+    if (isSessionTimedOut(user, now.getTime())) {
+      await prisma.user
+        .update({
+          where: { id: user.id },
+          data: {
+            isOnline: false,
+            activeSessionIp: null,
+            tokenVersion: { increment: 1 },
+          },
+        })
+        .catch(() => {})
+      throw ApiError.unauthorized(
+        'Sesi Anda telah berakhir karena tidak aktif (RTO). Silakan login kembali.',
+      )
+    }
+
+    const clientIp = getClientIp(req)
+    if (!clientIp || user.activeSessionIp !== clientIp || (payload.ip && payload.ip !== clientIp)) {
+      throw ApiError.unauthorized(
+        'Sesi tidak valid untuk alamat IP saat ini. Hanya satu IP aktif yang diizinkan.',
+      )
+    }
   }
 
   const isLogoutRoute = req.originalUrl?.includes('/auth/logout')

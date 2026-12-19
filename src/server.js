@@ -5,6 +5,7 @@ import { initInstagramAutoRefresh } from './services/instagram.service.js'
 
 const server = app.listen(env.PORT, '0.0.0.0', () => {
   console.log(`Eduwisata API berjalan di http://0.0.0.0:${env.PORT}`)
+  console.log(`Mode sesi login (APP_MODE): ${env.APP_MODE}`)
   if (env.NODE_ENV !== 'production') {
     console.log(`Swagger Docs tersedia di http://localhost:${env.PORT}/api-docs`)
   }

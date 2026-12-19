@@ -7,6 +7,8 @@ import { isSessionTimedOut } from '../utils/clientIp.js'
 import { BCRYPT_SALT_ROUNDS, DUMMY_PASSWORD_HASH } from '../utils/passwordPolicy.js'
 import { formatUserPublic } from './user.service.js'
 
+const isDemoMode = () => env.APP_MODE === 'demo'
+
 const signToken = (user, clientIp = '') => {
   return jwt.sign(
     {
@@ -36,22 +38,25 @@ export const loginUser = async ({ email, password }, clientIp = '') => {
   }
 
   const now = new Date()
-  const hasActiveOtherIpSession =
-    !isSessionTimedOut(user, now.getTime()) &&
-    Boolean(user.activeSessionIp) &&
-    user.activeSessionIp !== clientIp
+  const demoMode = isDemoMode()
+  if (!demoMode) {
+    const hasActiveOtherIpSession =
+      !isSessionTimedOut(user, now.getTime()) &&
+      Boolean(user.activeSessionIp) &&
+      user.activeSessionIp !== clientIp
 
-  if (hasActiveOtherIpSession) {
-    throw ApiError.conflict(
-      'Akun ini sedang aktif pada alamat IP lain. Tunggu sesi IP sebelumnya timeout (RTO) atau logout terlebih dahulu.',
-      [
-        {
-          domain: 'auth',
-          reason: 'activeSessionElsewhere',
-          message: 'Satu akun hanya dapat login dari satu IP pada waktu yang sama.',
-        },
-      ],
-    )
+    if (hasActiveOtherIpSession) {
+      throw ApiError.conflict(
+        'Akun ini sedang aktif pada alamat IP lain. Tunggu sesi IP sebelumnya timeout (RTO) atau logout terlebih dahulu.',
+        [
+          {
+            domain: 'auth',
+            reason: 'activeSessionElsewhere',
+            message: 'Satu akun hanya dapat login dari satu IP pada waktu yang sama.',
+          },
+        ],
+      )
+    }
   }
 
   const updated = await prisma.user.update({
@@ -60,7 +65,8 @@ export const loginUser = async ({ email, password }, clientIp = '') => {
       isOnline: true,
       lastActiveAt: now,
       activeSessionIp: clientIp || null,
-      tokenVersion: { increment: 1 },
+      // In demo mode, keep existing tokenVersion so other devices sharing the account stay logged in
+      ...(demoMode ? {} : { tokenVersion: { increment: 1 } }),
     },
   })
 
@@ -76,6 +82,10 @@ export const loginUser = async ({ email, password }, clientIp = '') => {
 
 export const logoutUser = async (userId) => {
   const now = new Date()
+  if (isDemoMode()) {
+    // In demo mode, one participant logging out must not kick out other devices sharing the account
+    return { loggedOut: true, lastActiveAt: now }
+  }
   await prisma.user.update({
     where: { id: userId },
     data: {

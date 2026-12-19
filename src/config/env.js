@@ -117,6 +117,18 @@ export const envSchema = z
     DIRECT_URL: z.string().default(''),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET minimal 32 karakter'),
     JWT_EXPIRES_IN: z.string().default('8h'),
+    APP_MODE: z
+      .string()
+      .optional()
+      .transform((val) => {
+        const normalized = typeof val === 'string' ? val.trim().toLowerCase() : ''
+        return normalized === '' ? 'final' : normalized
+      })
+      .pipe(
+        z.enum(['final', 'demo'], {
+          error: 'APP_MODE hanya boleh bernilai "final" atau "demo".',
+        }),
+      ),
     SESSION_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(5 * 60 * 1000),
     CORS_ORIGINS: z.string().default(''),
     CLIENT_ORIGIN: z.string().default(''),

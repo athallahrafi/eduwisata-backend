@@ -70,13 +70,15 @@ Set environment variables penting pada service Render (lihat juga [`../render.ya
 ```env
 NODE_ENV=production
 ENABLE_DOCS=false
+APP_MODE=final
 CORS_ORIGINS=https://eduwisata-dashboard.vercel.app,https://eduwisata-page.vercel.app
 STORAGE_DRIVER=supabase
 STORAGE_BUCKET_PUBLIC=media-public
 STORAGE_BUCKET_PRIVATE=docs-private
 ```
 
-> `parseOriginList()` di [`src/config/env.js`](./src/config/env.js) otomatis menormalkan trailing slash (`/`), spasi, dan tanda kutip pada `CORS_ORIGINS`, namun disarankan tetap menulis origin bersih tanpa `/` di dashboard Render.
+> - **Mode Sesi (`APP_MODE`):** default `final` menerapkan aturan 1 akun hanya bisa aktif di 1 device/IP (beserta idle timeout `SESSION_IDLE_TIMEOUT_MS`). Saat demo/pelatihan dengan 1 akun dipakai di banyak perangkat peserta sekaligus, ubah sementara ke `APP_MODE=demo` di Environment Render, lalu kembalikan ke `APP_MODE=final` setelah demo selesai.
+> - `parseOriginList()` di [`src/config/env.js`](./src/config/env.js) otomatis menormalkan trailing slash (`/`), spasi, dan tanda kutip pada `CORS_ORIGINS`, namun disarankan tetap menulis origin bersih tanpa `/` di dashboard Render.
 
 ## Rate Limiting Berlapis (Tuned untuk Render Free Tier + Vercel Free Tier)
 
