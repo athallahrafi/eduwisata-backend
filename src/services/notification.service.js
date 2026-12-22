@@ -15,6 +15,7 @@ const ENTITY_LABEL = {
   PAGE_TEXT: 'teks halaman',
   APPEARANCE: 'tampilan',
   PARTNER: 'mitra',
+  OUTLET: 'outlet penjualan',
   INSTAGRAM: 'galeri Instagram',
   FOOTER_SOCIAL: 'sosial media footer',
   USER: 'pengguna',

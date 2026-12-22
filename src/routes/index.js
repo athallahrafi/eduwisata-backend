@@ -9,6 +9,7 @@ import testimonialRoutes from './testimonial.routes.js'
 import pageTextRoutes from './pageText.routes.js'
 import appearanceRoutes from './appearance.routes.js'
 import partnerRoutes from './partner.routes.js'
+import outletRoutes from './outlet.routes.js'
 import instagramRoutes from './instagram.routes.js'
 import footerSocialRoutes from './footerSocial.routes.js'
 import dashboardRoutes from './dashboard.routes.js'
@@ -60,6 +61,7 @@ router.use('/testimonials', testimonialRoutes)
 router.use('/page-texts', pageTextRoutes)
 router.use('/appearance', appearanceRoutes)
 router.use('/partners', partnerRoutes)
+router.use('/outlets', outletRoutes)
 router.use('/instagram', instagramRoutes)
 router.use('/footer-socials', footerSocialRoutes)
 router.use('/uploads', uploadRoutes)

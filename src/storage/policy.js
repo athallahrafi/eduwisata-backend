@@ -27,6 +27,7 @@ export const ENTITIES = {
     'carousel',
     'covers',
     'partners',
+    'outlets',
     'avatars',
     'instagram',
     'general',

@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken'
 import app from '../src/app.js'
 import { env } from '../src/config/env.js'
 import { prisma } from '../src/config/prisma.js'
+import { RATE_LIMIT_PROFILES } from '../src/middlewares/rateLimiter.js'
 
 function createInMemoryAuthDb() {
   const users = new Map()
@@ -606,9 +607,9 @@ describe('Registration, Authentication, Single-IP RTO & Authorization Controls',
     const newTokenUse = await callApi('/api/v1/auth/me', { token: editorToken, ip: '203.0.113.50' })
     assert.equal(newTokenUse.status, 200)
 
-    // Login brute-force rate limiter triggers 429 after 10 failures from same IP
+    // Login brute-force rate limiter triggers 429 after final profile max failures from same IP
     const bfIp = '198.51.100.200'
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < RATE_LIMIT_PROFILES.login.final; i += 1) {
       const attempt = await callApi('/api/v1/auth/login', {
         method: 'POST',
         ip: bfIp,
@@ -619,7 +620,7 @@ describe('Registration, Authentication, Single-IP RTO & Authorization Controls',
     const blockedAttempt = await callApi('/api/v1/auth/login', {
       method: 'POST',
       ip: bfIp,
-      body: { email: 'admin@eduwisata.id', password: 'WrongPass#11' },
+      body: { email: 'admin@eduwisata.id', password: 'WrongPass#final' },
     })
     assert.equal(blockedAttempt.status, 429)
   })
@@ -874,8 +875,8 @@ describe('Registration, Authentication, Single-IP RTO & Authorization Controls',
     })
     assert.equal(createdByAdmin2.status, 201)
 
-    // Profile passwordLimiter blocks repeated wrong currentPassword attempts from admin2Ip (429 after 10)
-    for (let i = 0; i < 10; i += 1) {
+    // Profile passwordLimiter blocks repeated wrong currentPassword attempts from admin2Ip (429 after final profile max)
+    for (let i = 0; i < RATE_LIMIT_PROFILES.password.final; i += 1) {
       const failProfile = await callApi('/api/v1/auth/profile', {
         method: 'PUT',
         token: admin2Token1,
@@ -888,7 +889,7 @@ describe('Registration, Authentication, Single-IP RTO & Authorization Controls',
       method: 'PUT',
       token: admin2Token1,
       ip: admin2Ip,
-      body: { email: 'admin2-new@eduwisata.id', currentPassword: 'WrongCurrent#11' },
+      body: { email: 'admin2-new@eduwisata.id', currentPassword: 'WrongCurrent#final' },
     })
     assert.equal(profileRateLimited.status, 429)
 

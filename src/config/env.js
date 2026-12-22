@@ -31,6 +31,26 @@ dotenv.config({ path: resolveEnvFile() })
 
 const BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/
 
+const TRUTHY_ENV_VALUES = new Set(['true', '1', 'yes', 'on'])
+const FALSY_ENV_VALUES = new Set(['false', '0', 'no', 'off'])
+
+const booleanEnvSchema = (defaultValue = false, label = 'ENV') =>
+  z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((val, ctx) => {
+      if (typeof val === 'boolean') return val
+      const normalized = typeof val === 'string' ? val.trim().toLowerCase() : ''
+      if (normalized === '') return defaultValue
+      if (TRUTHY_ENV_VALUES.has(normalized)) return true
+      if (FALSY_ENV_VALUES.has(normalized)) return false
+      ctx.addIssue({
+        code: 'custom',
+        message: `${label} hanya boleh bernilai true/false (atau 1/0, yes/no, on/off).`,
+      })
+      return z.NEVER
+    })
+
 const bucketNameSchema = (defaultName, label) =>
   z
     .string()
@@ -134,6 +154,12 @@ export const envSchema = z
     CLIENT_ORIGIN: z.string().default(''),
     ENABLE_DOCS: z.string().default(''),
     MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(2),
+
+    // Mode Pemeliharaan (Server is Under Maintenance)
+    MAINTENANCE_MODE: booleanEnvSchema(false, 'MAINTENANCE_MODE'),
+    MAINTENANCE_MESSAGE: z.string().default(''),
+    MAINTENANCE_ESTIMATE: z.string().default(''),
+    MAINTENANCE_RETRY_AFTER_SECONDS: z.coerce.number().int().positive().default(300),
 
     // Konfigurasi Storage (local | supabase)
     STORAGE_DRIVER: z.enum(['local', 'supabase']).default('local'),

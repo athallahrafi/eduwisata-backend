@@ -7,6 +7,7 @@ import * as testimonialController from '../controllers/testimonial.controller.js
 import * as pageTextController from '../controllers/pageText.controller.js'
 import * as appearanceController from '../controllers/appearance.controller.js'
 import * as partnerController from '../controllers/partner.controller.js'
+import * as outletController from '../controllers/outlet.controller.js'
 import * as footerSocialController from '../controllers/footerSocial.controller.js'
 import { validate } from '../middlewares/validate.js'
 import { articleSlugParamSchema, listArticlesSchema } from '../validators/article.validator.js'
@@ -189,6 +190,18 @@ router.get('/appearance', appearanceController.getPublicAppearance)
  *         description: Daftar mitra aktif
  */
 router.get('/partners', partnerController.listPublicPartners)
+
+/**
+ * @swagger
+ * /api/v1/public/outlets:
+ *   get:
+ *     summary: Ambil daftar outlet penjualan (e-commerce / toko online / resmi) aktif untuk halaman detail produk
+ *     tags: [Public Landing Page]
+ *     responses:
+ *       200:
+ *         description: Daftar outlet penjualan aktif
+ */
+router.get('/outlets', outletController.listPublicOutlets)
 
 /**
  * @swagger

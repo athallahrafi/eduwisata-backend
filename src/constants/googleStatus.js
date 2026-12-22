@@ -14,4 +14,5 @@ export const GOOGLE_STATUS = {
   OUT_OF_RANGE: { httpCode: 413, status: 'OUT_OF_RANGE' },
   RESOURCE_EXHAUSTED: { httpCode: 429, status: 'RESOURCE_EXHAUSTED' },
   INTERNAL: { httpCode: 500, status: 'INTERNAL' },
+  UNAVAILABLE: { httpCode: 503, status: 'UNAVAILABLE' },
 }

@@ -135,4 +135,46 @@ describe('Environment & Supabase Connection Schema Validation', () => {
     assert.equal(invalid.success, false)
     assert.ok(z.flattenError(invalid.error).fieldErrors.APP_MODE?.length)
   })
+
+  it('defaults MAINTENANCE_MODE to false, parses truthy/falsy strings, and validates retry seconds', () => {
+    const omitted = validateEnv(baseValid)
+    assert.equal(omitted.success, true)
+    assert.equal(omitted.data.MAINTENANCE_MODE, false)
+    assert.equal(omitted.data.MAINTENANCE_RETRY_AFTER_SECONDS, 300)
+
+    const blank = validateEnv({ ...baseValid, MAINTENANCE_MODE: '   ' })
+    assert.equal(blank.success, true)
+    assert.equal(blank.data.MAINTENANCE_MODE, false)
+
+    for (const truthy of ['true', 'TRUE', '1', 'yes', 'on']) {
+      const res = validateEnv({ ...baseValid, MAINTENANCE_MODE: truthy })
+      assert.equal(res.success, true)
+      assert.equal(res.data.MAINTENANCE_MODE, true)
+    }
+
+    for (const falsy of ['false', 'FALSE', '0', 'no', 'off']) {
+      const res = validateEnv({ ...baseValid, MAINTENANCE_MODE: falsy })
+      assert.equal(res.success, true)
+      assert.equal(res.data.MAINTENANCE_MODE, false)
+    }
+
+    const invalid = validateEnv({ ...baseValid, MAINTENANCE_MODE: 'maybe' })
+    assert.equal(invalid.success, false)
+    assert.ok(z.flattenError(invalid.error).fieldErrors.MAINTENANCE_MODE?.length)
+
+    const customRetry = validateEnv({
+      ...baseValid,
+      MAINTENANCE_MODE: 'true',
+      MAINTENANCE_RETRY_AFTER_SECONDS: '600',
+    })
+    assert.equal(customRetry.success, true)
+    assert.equal(customRetry.data.MAINTENANCE_RETRY_AFTER_SECONDS, 600)
+
+    const invalidRetry = validateEnv({
+      ...baseValid,
+      MAINTENANCE_RETRY_AFTER_SECONDS: '0',
+    })
+    assert.equal(invalidRetry.success, false)
+    assert.ok(z.flattenError(invalidRetry.error).fieldErrors.MAINTENANCE_RETRY_AFTER_SECONDS?.length)
+  })
 })

@@ -18,6 +18,7 @@ import {
 } from './middlewares/rateLimiter.js'
 import { notFoundHandler } from './middlewares/notFound.js'
 import { errorHandler } from './middlewares/errorHandler.js'
+import { DEFAULT_MAINTENANCE_MESSAGE, maintenanceMiddleware } from './middlewares/maintenance.js'
 import * as instagramController from './controllers/instagram.controller.js'
 import apiV1Routes from './routes/index.js'
 import storeRoutes from './routes/store.routes.js'
@@ -75,6 +76,30 @@ app.get('/ready', readyProbeLimiter, async (_req, res) => {
     return res.status(503).send('db unavailable')
   }
 })
+
+// System maintenance status probe (always accessible, bypasses maintenanceMiddleware)
+app.get('/api/v1/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  const maintenance = Boolean(env.MAINTENANCE_MODE)
+  return sendSuccess(
+    res,
+    {
+      kind: 'eduwisata#systemStatus',
+      status: maintenance ? 'MAINTENANCE' : 'UP',
+      maintenance,
+      message: maintenance
+        ? env.MAINTENANCE_MESSAGE.trim() || DEFAULT_MAINTENANCE_MESSAGE
+        : '',
+      estimate: maintenance ? env.MAINTENANCE_ESTIMATE.trim() : '',
+      retryAfterSeconds: maintenance ? env.MAINTENANCE_RETRY_AFTER_SECONDS : 0,
+      timestamp: new Date().toISOString(),
+    },
+    { context: 'eduwisata.system.status' },
+  )
+})
+
+// Maintenance mode gate (after CORS/helmet/health/ready/status so clients receive readable 503 JSON)
+app.use(maintenanceMiddleware)
 
 // Static uploaded media files (local driver only; production uses Supabase Storage)
 if (env.STORAGE_DRIVER === 'local') {
