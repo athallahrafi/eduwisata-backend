@@ -213,8 +213,8 @@ export const createPartnerService = (db = prisma, notify = recordActivity) => {
       action: 'UPDATE',
       entityType: 'PARTNER',
       entityId: PARTNERS_SETTING_KEY,
-      entityTitle: 'Reset Daftar Mitra (FAANG)',
-      message: `${user?.name || 'Admin'} mereset daftar mitra ke bawaan FAANG`,
+      entityTitle: 'Kosongkan Daftar Mitra',
+      message: `${user?.name || 'Admin'} mengosongkan daftar mitra`,
       user,
     })
 

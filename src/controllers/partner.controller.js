@@ -67,6 +67,6 @@ export const resetPartners = asyncHandler(async (req, res) => {
   const result = await partnerService.resetPartners(req.user)
   return sendSuccess(res, result, {
     context: 'eduwisata.partners.reset',
-    message: 'Daftar mitra berhasil direset ke default FAANG.',
+    message: 'Daftar mitra berhasil dikosongkan.',
   })
 })

@@ -37,19 +37,14 @@ function createInMemorySettingStub() {
   return { db, notify, activityLog }
 }
 
-describe('Partner Service (Mitra FAANG Default, CRUD, Reorder & Reset)', () => {
-  it('returns 5 FAANG default partners initially (Meta, Amazon, Apple, Netflix, Google)', async () => {
+describe('Partner Service (Empty Default, CRUD, Reorder & Reset)', () => {
+  it('returns empty partner list initially without template defaults', async () => {
     const { db, notify } = createInMemorySettingStub()
     const service = createPartnerService(db, notify)
 
     const res = await service.listPartners({ includeInactive: false })
-    assert.equal(res.items.length, 5)
-    assert.deepEqual(
-      res.items.map((p) => p.name),
-      ['Meta', 'Amazon', 'Apple', 'Netflix', 'Google'],
-    )
-    assert.ok(res.items.every((p) => p.logoUrl.startsWith('data:image/svg+xml')))
-    assert.ok(res.items.every((p) => Boolean(p.cooperationScope)))
+    assert.deepEqual(res.items, [])
+    assert.equal(res.totalItems, 0)
   })
 
   it('creates, updates, toggles visibility, reorders, deletes, and resets partners cleanly', async () => {
@@ -57,6 +52,20 @@ describe('Partner Service (Mitra FAANG Default, CRUD, Reorder & Reset)', () => {
     const service = createPartnerService(db, notify)
     const adminUser = { id: 'usr_admin', name: 'Admin Belik Ayu', role: 'ADMIN' }
 
+    const uad = await service.createPartner(
+      {
+        name: 'Universitas Ahmad Dahlan',
+        logoUrl: 'https://example.com/uad.png',
+        sector: 'Perguruan Tinggi',
+        cooperationField: 'KKN & Pengabdian',
+        cooperationScope: 'Pendampingan digitalisasi UMKM dan wisata edukasi.',
+        story: 'Kolaborasi pengabdian masyarakat berkelanjutan.',
+        impactMetric: '20 Mahasiswa KKN',
+        period: '2026',
+        isActive: true,
+      },
+      adminUser,
+    )
     const created = await service.createPartner(
       {
         name: 'Universitas Gadjah Mada',
@@ -72,7 +81,7 @@ describe('Partner Service (Mitra FAANG Default, CRUD, Reorder & Reset)', () => {
       adminUser,
     )
     assert.equal(created.name, 'Universitas Gadjah Mada')
-    assert.equal(created.order, 6)
+    assert.equal(created.order, 2)
 
     const updated = await service.updatePartner(
       created.id,
@@ -87,30 +96,29 @@ describe('Partner Service (Mitra FAANG Default, CRUD, Reorder & Reset)', () => {
 
     // Public list should exclude inactive partner
     const publicList = await service.listPartners({ includeInactive: false })
-    assert.equal(publicList.items.length, 5)
+    assert.equal(publicList.items.length, 1)
+    assert.equal(publicList.items[0].id, uad.id)
 
-    // Admin list should still include inactive partner (6 total)
+    // Admin list should still include inactive partner (2 total)
     const adminList = await service.listPartners({ includeInactive: true })
-    assert.equal(adminList.items.length, 6)
+    assert.equal(adminList.items.length, 2)
 
-    // Reorder: move Google (5th) to first
-    const google = adminList.items.find((p) => p.name === 'Google')
-    const meta = adminList.items.find((p) => p.name === 'Meta')
-    const reordered = await service.reorderPartners([google.id, meta.id], adminUser)
-    assert.equal(reordered.items[0].name, 'Google')
-    assert.equal(reordered.items[1].name, 'Meta')
-    assert.equal(reordered.items.length, 6)
+    // Reorder: move UGM to first
+    const reordered = await service.reorderPartners([created.id, uad.id], adminUser)
+    assert.equal(reordered.items[0].id, created.id)
+    assert.equal(reordered.items[1].id, uad.id)
+    assert.equal(reordered.items.length, 2)
 
     // Delete newly created partner
     const del = await service.deletePartner(created.id, adminUser)
     assert.equal(del.deleted, true)
     const afterDelete = await service.listPartners({ includeInactive: true })
-    assert.equal(afterDelete.items.length, 5)
+    assert.equal(afterDelete.items.length, 1)
 
-    // Reset restores FAANG order
+    // Reset clears partner list back to empty DEFAULT_PARTNERS
     const resetRes = await service.resetPartners(adminUser)
     assert.equal(resetRes.items.length, DEFAULT_PARTNERS.length)
-    assert.equal(resetRes.items[0].name, 'Meta')
+    assert.equal(resetRes.items.length, 0)
     assert.ok(activityLog.some((a) => a.entityType === 'PARTNER' && a.action === 'CREATE'))
     assert.ok(activityLog.some((a) => a.entityType === 'PARTNER' && a.action === 'DELETE'))
   })
@@ -190,12 +198,11 @@ describe('Partner HTTP Routes (Public, Auth, Validation & CRUD)', () => {
     await new Promise((resolve) => server.close(resolve))
   })
 
-  it('GET /api/v1/public/partners returns default 5 FAANG partners', async () => {
+  it('GET /api/v1/public/partners returns empty array when no partners exist', async () => {
     const res = await fetch(`${baseUrl}/api/v1/public/partners`)
     const json = await res.json()
     assert.equal(res.status, 200)
-    assert.equal(json.data.items.length, 5)
-    assert.equal(json.data.items[0].name, 'Meta')
+    assert.deepEqual(json.data.items, [])
   })
 
   it('Protected partner endpoints reject unauthenticated requests with 401', async () => {
