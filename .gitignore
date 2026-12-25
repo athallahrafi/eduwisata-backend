@@ -8,6 +8,7 @@ node_modules/
 *.env
 !.env.example
 !.env.test.example
+!deploy/vps/env/*.env.example
 *.pem
 *.key
 *.p12
@@ -46,6 +47,7 @@ token.*.json
 
 # Migration Reports, Logs & Process Files
 migrate-uploads.*.log.json
+migrate-supabase-to-vps.*.log.json
 /logs/
 *.log
 npm-debug.log*

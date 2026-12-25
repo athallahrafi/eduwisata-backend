@@ -3,16 +3,20 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { env } from '../config/env.js'
 import { prisma } from '../config/prisma.js'
+import { getRedisClient, isRedisEnabled } from '../config/redis.js'
 import {
   DEFAULT_INSTAGRAM_AVATAR,
   DEFAULT_INSTAGRAM_SETTINGS,
   SAMPLE_INSTAGRAM_POSTS,
 } from '../constants/instagramDefaults.js'
 import { ApiError } from '../utils/ApiError.js'
+import { decryptJsonPayload, encryptJsonPayload } from '../utils/tokenCrypto.js'
 import { recordActivity } from './notification.service.js'
 
 const SETTINGS_KEY = 'instagram_settings'
 const TOKEN_SETTING_KEY = 'instagram_oauth_token'
+const REDIS_FEED_CACHE_KEY = 'ig:feed:latest'
+const REDIS_OAUTH_STATE_PREFIX = 'oauth:ig:'
 const MAX_POSTS = 5
 const DEFAULT_LIMIT = 5
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
@@ -66,18 +70,34 @@ const sanitizeSettings = (raw = {}) => {
   }
 }
 
+const resolveDefaultMediaCacheDir = (config) => {
+  if (config.IG_MEDIA_CACHE_DIR && String(config.IG_MEDIA_CACHE_DIR).trim()) {
+    return path.resolve(process.cwd(), config.IG_MEDIA_CACHE_DIR.trim())
+  }
+  if (config.STORAGE_DRIVER === 'local' && config.NODE_ENV === 'production') {
+    return path.resolve(process.cwd(), config.STORAGE_LOCAL_ROOT || 'storage', 'cache', 'instagram')
+  }
+  return path.resolve(process.cwd(), 'uploads/instagram')
+}
+
 export const createInstagramService = ({
   db = prisma,
   notify = recordActivity,
   config = env,
   fetchFn = globalThis.fetch,
   tokenStorePath = path.resolve(process.cwd(), config.TOKEN_STORE_PATH || 'data/token.json'),
-  mediaCacheDir = path.resolve(process.cwd(), 'uploads/instagram'),
+  mediaCacheDir = resolveDefaultMediaCacheDir(config),
+  redisClient,
 } = {}) => {
   const oauthStates = new Map()
   let memoryCache = null
   let lastRefreshError = ''
   let autoRefreshTimer = null
+
+  const resolveRedis = () => {
+    if (redisClient !== undefined) return redisClient
+    return isRedisEnabled() ? getRedisClient() : null
+  }
 
   const readSettingsSafe = async () => {
     try {
@@ -131,19 +151,24 @@ export const createInstagramService = ({
   }
 
   const readTokenFile = async () => {
-    try {
-      const raw = await fs.readFile(tokenStorePath, 'utf8')
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed.accessToken === 'string' && parsed.accessToken.trim()) {
-        return parsed
+    const encryptionKey = config.TOKEN_ENCRYPTION_KEY || ''
+    const shouldSkipPlaintextFile = config.NODE_ENV === 'production' && Boolean(encryptionKey)
+
+    if (!shouldSkipPlaintextFile) {
+      try {
+        const raw = await fs.readFile(tokenStorePath, 'utf8')
+        const parsed = decryptJsonPayload(JSON.parse(raw), encryptionKey)
+        if (parsed && typeof parsed.accessToken === 'string' && parsed.accessToken.trim()) {
+          return parsed
+        }
+      } catch {
+        // File belum ada atau tidak valid -> cek database SiteSetting
       }
-    } catch {
-      // File belum ada atau tidak valid -> cek database SiteSetting
     }
 
     try {
       const row = await db.siteSetting.findUnique({ where: { key: TOKEN_SETTING_KEY } })
-      const val = row?.value
+      const val = decryptJsonPayload(row?.value, encryptionKey)
       if (val && typeof val.accessToken === 'string' && val.accessToken.trim()) {
         return val
       }
@@ -168,26 +193,35 @@ export const createInstagramService = ({
   }
 
   const writeTokenFile = async (tokenData) => {
+    const encryptionKey = config.TOKEN_ENCRYPTION_KEY || ''
+    const dbPayload = encryptJsonPayload(tokenData, encryptionKey)
     try {
       await db.siteSetting.upsert({
         where: { key: TOKEN_SETTING_KEY },
-        update: { value: tokenData },
-        create: { key: TOKEN_SETTING_KEY, value: tokenData },
+        update: { value: dbPayload },
+        create: { key: TOKEN_SETTING_KEY, value: dbPayload },
       })
     } catch {
       // Jangan gagalkan penulisan lokal bila DB mock tidak aktif
     }
-    try {
-      await fs.mkdir(path.dirname(tokenStorePath), { recursive: true })
-      await fs.writeFile(tokenStorePath, JSON.stringify(tokenData, null, 2), { mode: 0o600 })
-      await fs.chmod(tokenStorePath, 0o600).catch(() => {})
-    } catch {
-      // Filesystem ephemeral/read-only pada platform cloud tetap aman karena token sudah tersimpan di DB
+    const skipDiskToken = config.NODE_ENV === 'production' && Boolean(encryptionKey)
+    if (!skipDiskToken) {
+      try {
+        await fs.mkdir(path.dirname(tokenStorePath), { recursive: true })
+        await fs.writeFile(tokenStorePath, JSON.stringify(tokenData, null, 2), { mode: 0o600 })
+        await fs.chmod(tokenStorePath, 0o600).catch(() => {})
+      } catch {
+        // Filesystem ephemeral/read-only pada platform cloud tetap aman karena token sudah tersimpan di DB
+      }
     }
   }
 
   const removeTokenFile = async () => {
     await fs.rm(tokenStorePath, { force: true }).catch(() => {})
+    const activeRedis = resolveRedis()
+    if (activeRedis) {
+      await activeRedis.del(REDIS_FEED_CACHE_KEY).catch(() => {})
+    }
     try {
       await db.siteSetting.upsert({
         where: { key: TOKEN_SETTING_KEY },
@@ -414,6 +448,34 @@ export const createInstagramService = ({
     }
 
     const now = Date.now()
+    const activeRedis = resolveRedis()
+
+    if (!forceRefresh && activeRedis) {
+      try {
+        const redisFeed = await activeRedis.getJson(REDIS_FEED_CACHE_KEY)
+        if (redisFeed && redisFeed.source === 'instagram' && Array.isArray(redisFeed.posts)) {
+          memoryCache = redisFeed
+          const profile = settings.useCustomProfileLabels
+            ? {
+                ...redisFeed.profile,
+                username: settings.username,
+                displayName: settings.displayName,
+                profileUrl: settings.profileUrl,
+              }
+            : redisFeed.profile
+          return {
+            visible: settings.visible,
+            profile,
+            posts: redisFeed.posts.slice(0, limit),
+            total: redisFeed.posts.length,
+            source: 'instagram',
+          }
+        }
+      } catch {
+        // Fail-open ke memoryCache lokal (Opsi A1)
+      }
+    }
+
     if (
       !forceRefresh &&
       memoryCache &&
@@ -443,6 +505,9 @@ export const createInstagramService = ({
       memoryCache = {
         ...fresh,
         fetchedAt: Date.now(),
+      }
+      if (activeRedis) {
+        await activeRedis.setJson(REDIS_FEED_CACHE_KEY, memoryCache, cacheTtlMs).catch(() => {})
       }
       return {
         visible: settings.visible,
@@ -528,6 +593,10 @@ export const createInstagramService = ({
     await writeTokenFile(tokenPayload)
     memoryCache = null
     lastRefreshError = ''
+    const activeRedis = resolveRedis()
+    if (activeRedis) {
+      await activeRedis.del(REDIS_FEED_CACHE_KEY).catch(() => {})
+    }
 
     if (notify) {
       await notify({
@@ -564,6 +633,11 @@ export const createInstagramService = ({
 
     const state = crypto.randomBytes(24).toString('hex')
     oauthStates.set(state, { expiresAt: now + OAUTH_STATE_TTL_MS })
+    const activeRedis = resolveRedis()
+    if (activeRedis) {
+      // Best-effort sync ke Redis (Opsi A2) sambil menjaga fungsi tetap sinkron
+      activeRedis.set(`${REDIS_OAUTH_STATE_PREFIX}${state}`, '1', OAUTH_STATE_TTL_MS).catch(() => {})
+    }
 
     const authUrl = new URL('https://www.instagram.com/oauth/authorize')
     authUrl.searchParams.set('enable_fb_login', '0')
@@ -581,14 +655,40 @@ export const createInstagramService = ({
     if (!isOauthConfigured()) {
       throw ApiError.badRequest('Konfigurasi Meta OAuth belum lengkap.')
     }
-    if (!state || !oauthStates.has(state)) {
+    if (!state) {
       throw ApiError.badRequest('State OAuth tidak valid atau sudah digunakan.')
     }
 
-    const stateRecord = oauthStates.get(state)
-    oauthStates.delete(state) // sekali pakai
-    if (stateRecord.expiresAt <= Date.now()) {
-      throw ApiError.badRequest('State OAuth sudah kedaluwarsa (lebih dari 10 menit).')
+    let validState = false
+    if (oauthStates.has(state)) {
+      const stateRecord = oauthStates.get(state)
+      oauthStates.delete(state) // sekali pakai
+      if (stateRecord.expiresAt <= Date.now()) {
+        throw ApiError.badRequest('State OAuth sudah kedaluwarsa (lebih dari 10 menit).')
+      }
+      validState = true
+    }
+
+    const activeRedis = resolveRedis()
+    if (activeRedis) {
+      try {
+        const redisKey = `${REDIS_OAUTH_STATE_PREFIX}${state}`
+        if (!validState) {
+          const found = await activeRedis.get(redisKey)
+          if (found) {
+            await activeRedis.del(redisKey)
+            validState = true
+          }
+        } else {
+          await activeRedis.del(redisKey)
+        }
+      } catch {
+        // Fail-open ke hasil validasi Map lokal (Opsi A1)
+      }
+    }
+
+    if (!validState) {
+      throw ApiError.badRequest('State OAuth tidak valid atau sudah digunakan.')
     }
 
     if (!code) {
@@ -644,6 +744,9 @@ export const createInstagramService = ({
     await writeTokenFile(tokenPayload)
     memoryCache = null
     lastRefreshError = ''
+    if (activeRedis) {
+      await activeRedis.del(REDIS_FEED_CACHE_KEY).catch(() => {})
+    }
 
     await getPosts(MAX_POSTS, { forceRefresh: true }).catch(() => {})
 

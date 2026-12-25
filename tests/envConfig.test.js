@@ -177,4 +177,89 @@ describe('Environment & Supabase Connection Schema Validation', () => {
     assert.equal(invalidRetry.success, false)
     assert.ok(z.flattenError(invalidRetry.error).fieldErrors.MAINTENANCE_RETRY_AFTER_SECONDS?.length)
   })
+
+  it('validates dual-mode Option A1 (memory) and Option A2 (redis) + VPS storage settings', () => {
+    // Option A1 default
+    const a1 = validateEnv({
+      ...baseValid,
+      NODE_ENV: 'production',
+      APP_ENV: 'production',
+      STORAGE_DRIVER: 'local',
+      SERVE_LOCAL_MEDIA_VIA_EXPRESS: 'false',
+      PUBLIC_MEDIA_BASE_URL: 'https://media.eduwisatabelikayu.id',
+      LOCAL_PRIVATE_DELIVERY_MODE: 'x-accel',
+      DASHBOARD_ORIGIN: 'https://admin.eduwisatabelikayu.id',
+      UPLOAD_DEDUP_ENABLED: 'true',
+      CACHE_DRIVER: 'memory',
+      TOKEN_ENCRYPTION_KEY: 'a'.repeat(64),
+    })
+    assert.equal(a1.success, true)
+    assert.equal(a1.data.CACHE_DRIVER, 'memory')
+    assert.equal(a1.data.IMAGE_MAX_DIMENSION, 1600)
+    assert.equal(a1.data.IMAGE_WEBP_QUALITY, 78)
+    assert.equal(a1.data.SHARP_CONCURRENCY, 1)
+
+    // Option A2 valid
+    const a2 = validateEnv({
+      ...baseValid,
+      CACHE_DRIVER: ' REDIS ',
+      REDIS_URL: 'redis://127.0.0.1:6379/0',
+    })
+    assert.equal(a2.success, true)
+    assert.equal(a2.data.CACHE_DRIVER, 'redis')
+
+    // Option A2 missing REDIS_URL rejected
+    const a2Missing = validateEnv({ ...baseValid, CACHE_DRIVER: 'redis', REDIS_URL: '' })
+    assert.equal(a2Missing.success, false)
+    assert.ok(z.flattenError(a2Missing.error).fieldErrors.REDIS_URL?.length)
+
+    // Invalid REDIS_URL scheme rejected
+    const a2BadScheme = validateEnv({
+      ...baseValid,
+      CACHE_DRIVER: 'redis',
+      REDIS_URL: 'http://127.0.0.1:6379',
+    })
+    assert.equal(a2BadScheme.success, false)
+    assert.ok(z.flattenError(a2BadScheme.error).fieldErrors.REDIS_URL?.length)
+
+    // Invalid CACHE_DRIVER rejected
+    const badDriver = validateEnv({ ...baseValid, CACHE_DRIVER: 'memcached' })
+    assert.equal(badDriver.success, false)
+    assert.ok(z.flattenError(badDriver.error).fieldErrors.CACHE_DRIVER?.length)
+
+    // Invalid TOKEN_ENCRYPTION_KEY rejected
+    const badEncKey = validateEnv({ ...baseValid, TOKEN_ENCRYPTION_KEY: 'too-short' })
+    assert.equal(badEncKey.success, false)
+    assert.ok(z.flattenError(badEncKey.error).fieldErrors.TOKEN_ENCRYPTION_KEY?.length)
+
+    // Production local storage with Express static disabled requires PUBLIC_MEDIA_BASE_URL
+    const missingMediaBase = validateEnv({
+      ...baseValid,
+      NODE_ENV: 'production',
+      STORAGE_DRIVER: 'local',
+      SERVE_LOCAL_MEDIA_VIA_EXPRESS: 'false',
+      PUBLIC_MEDIA_BASE_URL: '',
+    })
+    assert.equal(missingMediaBase.success, false)
+    assert.ok(z.flattenError(missingMediaBase.error).fieldErrors.PUBLIC_MEDIA_BASE_URL?.length)
+
+    // Production local storage rejects plain http PUBLIC_MEDIA_BASE_URL
+    const httpMediaBase = validateEnv({
+      ...baseValid,
+      NODE_ENV: 'production',
+      STORAGE_DRIVER: 'local',
+      PUBLIC_MEDIA_BASE_URL: 'http://media.eduwisatabelikayu.id',
+    })
+    assert.equal(httpMediaBase.success, false)
+    assert.ok(z.flattenError(httpMediaBase.error).fieldErrors.PUBLIC_MEDIA_BASE_URL?.length)
+
+    // Production DASHBOARD_ORIGIN requires https
+    const httpDash = validateEnv({
+      ...baseValid,
+      NODE_ENV: 'production',
+      DASHBOARD_ORIGIN: 'http://admin.eduwisatabelikayu.id',
+    })
+    assert.equal(httpDash.success, false)
+    assert.ok(z.flattenError(httpDash.error).fieldErrors.DASHBOARD_ORIGIN?.length)
+  })
 })

@@ -2,9 +2,17 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { prisma } from '../config/prisma.js'
 import { env } from '../config/env.js'
+import { isRedisEnabled } from '../config/redis.js'
 import { ApiError } from '../utils/ApiError.js'
 import { isSessionTimedOut } from '../utils/clientIp.js'
 import { BCRYPT_SALT_ROUNDS, DUMMY_PASSWORD_HASH } from '../utils/passwordPolicy.js'
+import {
+  clearPresence,
+  getPresenceDbSyncIntervalMs,
+  getPresenceTimestamp,
+  mergeLastActiveAt,
+  recordPresence,
+} from './presence.service.js'
 import { formatUserPublic } from './user.service.js'
 
 const isDemoMode = () => env.APP_MODE === 'demo'
@@ -40,8 +48,13 @@ export const loginUser = async ({ email, password }, clientIp = '') => {
   const now = new Date()
   const demoMode = isDemoMode()
   if (!demoMode) {
+    const redisActiveMs = isRedisEnabled() ? await getPresenceTimestamp(user.id) : null
+    const effectiveUser = {
+      ...user,
+      lastActiveAt: mergeLastActiveAt(user.lastActiveAt, redisActiveMs),
+    }
     const hasActiveOtherIpSession =
-      !isSessionTimedOut(user, now.getTime()) &&
+      !isSessionTimedOut(effectiveUser, now.getTime()) &&
       Boolean(user.activeSessionIp) &&
       user.activeSessionIp !== clientIp
 
@@ -70,6 +83,8 @@ export const loginUser = async ({ email, password }, clientIp = '') => {
     },
   })
 
+  await recordPresence(updated.id, now.getTime())
+
   const accessToken = signToken(updated, clientIp)
   return {
     kind: 'eduwisata#authSession',
@@ -86,6 +101,7 @@ export const logoutUser = async (userId) => {
     // In demo mode, one participant logging out must not kick out other devices sharing the account
     return { loggedOut: true, lastActiveAt: now }
   }
+  await clearPresence(userId)
   await prisma.user.update({
     where: { id: userId },
     data: {
@@ -100,6 +116,27 @@ export const logoutUser = async (userId) => {
 
 export const pingUser = async (userId) => {
   const now = new Date()
+  if (isRedisEnabled()) {
+    const storedInRedis = await recordPresence(userId, now.getTime())
+    if (storedInRedis) {
+      const existing = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { isOnline: true, lastActiveAt: true },
+      })
+      const dbStaleMs = existing?.lastActiveAt
+        ? now.getTime() - new Date(existing.lastActiveAt).getTime()
+        : Infinity
+      if (!existing?.isOnline || dbStaleMs > getPresenceDbSyncIntervalMs()) {
+        await prisma.user
+          .update({
+            where: { id: userId },
+            data: { isOnline: true, lastActiveAt: now },
+          })
+          .catch(() => {})
+      }
+      return { online: true, lastActiveAt: now, source: 'redis' }
+    }
+  }
   await prisma.user.update({
     where: { id: userId },
     data: {
@@ -114,6 +151,10 @@ export const getProfile = async (userId) => {
   const user = await prisma.user.findUnique({ where: { id: userId } })
   if (!user) {
     throw ApiError.notFound('Pengguna tidak ditemukan.')
+  }
+  if (isRedisEnabled()) {
+    const redisActiveMs = await getPresenceTimestamp(user.id)
+    user.lastActiveAt = mergeLastActiveAt(user.lastActiveAt, redisActiveMs)
   }
   return formatUserPublic(user)
 }

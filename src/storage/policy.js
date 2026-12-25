@@ -5,6 +5,10 @@ import { env } from '../config/env.js'
 import { GOOGLE_STATUS } from '../constants/googleStatus.js'
 import { ApiError } from '../utils/ApiError.js'
 
+// Batasi thread & cache memori Sharp agar aman pada VPS 2 GB RAM (specvps.md)
+sharp.concurrency(env.SHARP_CONCURRENCY)
+sharp.cache(false)
+
 const MAX_IMAGE_BYTES = Math.min(env.MAX_UPLOAD_SIZE_MB, 5) * 1024 * 1024
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 
@@ -108,9 +112,11 @@ export async function inspectFile(file, kind = 'image') {
  * Auto-rotate per EXIF, strip all metadata (GPS/camera), cap dimensions, and re-encode as WebP.
  */
 export function normalizeImage(buffer) {
+  const maxDim = Number(env.IMAGE_MAX_DIMENSION) || 1600
+  const quality = Number(env.IMAGE_WEBP_QUALITY) || 78
   return sharp(buffer, { failOn: 'error', limitInputPixels: 40_000_000 })
     .rotate()
-    .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 82 })
+    .resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality, effort: 4 })
     .toBuffer()
 }

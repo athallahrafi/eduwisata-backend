@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs'
 import { prisma } from '../config/prisma.js'
+import { isRedisEnabled } from '../config/redis.js'
 import { ApiError } from '../utils/ApiError.js'
 import { BCRYPT_SALT_ROUNDS } from '../utils/passwordPolicy.js'
+import { getPresenceTimestamp, mergeLastActiveAt } from './presence.service.js'
 
 export const ONLINE_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -57,6 +59,15 @@ export const listUsers = async ({ search, role } = {}) => {
     orderBy: [{ createdAt: 'asc' }],
     select: SAFE_USER_SELECT,
   })
+
+  if (isRedisEnabled() && rows.length > 0) {
+    const timestamps = await Promise.all(rows.map((u) => getPresenceTimestamp(u.id)))
+    for (let i = 0; i < rows.length; i += 1) {
+      if (timestamps[i]) {
+        rows[i] = { ...rows[i], lastActiveAt: mergeLastActiveAt(rows[i].lastActiveAt, timestamps[i]) }
+      }
+    }
+  }
 
   const items = rows.map(formatUserPublic)
   const onlineCount = items.filter((u) => u.isCurrentlyOnline).length

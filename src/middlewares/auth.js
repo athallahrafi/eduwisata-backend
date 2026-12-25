@@ -1,6 +1,14 @@
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
 import { prisma } from '../config/prisma.js'
+import { isRedisEnabled } from '../config/redis.js'
+import {
+  clearPresence,
+  getPresenceDbSyncIntervalMs,
+  getPresenceTimestamp,
+  mergeLastActiveAt,
+  recordPresence,
+} from '../services/presence.service.js'
 import { ApiError } from '../utils/ApiError.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { getClientIp, isSessionTimedOut } from '../utils/clientIp.js'
@@ -56,12 +64,17 @@ export const authenticate = asyncHandler(async (req, res, next) => {
   }
 
   const now = new Date()
+  const redisActiveMs = isRedisEnabled() ? await getPresenceTimestamp(user.id) : null
+  const effectiveLastActiveAt = mergeLastActiveAt(user.lastActiveAt, redisActiveMs)
+  const effectiveUser = { ...user, lastActiveAt: effectiveLastActiveAt }
+
   if (env.APP_MODE !== 'demo') {
     if (!user.isOnline || !user.activeSessionIp) {
       throw ApiError.unauthorized('Sesi login tidak aktif. Silakan login kembali.')
     }
 
-    if (isSessionTimedOut(user, now.getTime())) {
+    if (isSessionTimedOut(effectiveUser, now.getTime())) {
+      await clearPresence(user.id)
       await prisma.user
         .update({
           where: { id: user.id },
@@ -86,15 +99,22 @@ export const authenticate = asyncHandler(async (req, res, next) => {
   }
 
   const isLogoutRoute = req.originalUrl?.includes('/auth/logout')
-  const staleMs = user.lastActiveAt ? now.getTime() - new Date(user.lastActiveAt).getTime() : Infinity
+  const staleMs = effectiveLastActiveAt ? now.getTime() - effectiveLastActiveAt.getTime() : Infinity
+  const dbStaleMs = user.lastActiveAt ? now.getTime() - new Date(user.lastActiveAt).getTime() : Infinity
   if (!isLogoutRoute && staleMs > 30_000) {
-    await prisma.user
-      .update({
-        where: { id: user.id },
-        data: { isOnline: true, lastActiveAt: now },
-      })
-      .catch(() => {})
+    const storedInRedis = isRedisEnabled() ? await recordPresence(user.id, now.getTime()) : false
+    const shouldSyncDb = !storedInRedis || dbStaleMs > getPresenceDbSyncIntervalMs()
+    if (shouldSyncDb) {
+      await prisma.user
+        .update({
+          where: { id: user.id },
+          data: { isOnline: true, lastActiveAt: now },
+        })
+        .catch(() => {})
+    }
     user.lastActiveAt = now
+  } else if (!isLogoutRoute && effectiveLastActiveAt) {
+    user.lastActiveAt = effectiveLastActiveAt
   }
 
   req.user = {

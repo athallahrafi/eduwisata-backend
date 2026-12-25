@@ -51,7 +51,9 @@ export const handleInstagramOAuthCallback = asyncHandler(async (req, res) => {
   })
 
   const dashboardOrigin =
-    env.corsOriginList.find((origin) => origin.includes('3000')) || env.clientOriginList[0]
+    env.dashboardOriginNormalized ||
+    env.clientOriginList[0] ||
+    env.corsOriginList.find((origin) => origin.includes('3000'))
   if (dashboardOrigin) {
     return res.redirect(`${dashboardOrigin}/#/instagram?connected=1`)
   }

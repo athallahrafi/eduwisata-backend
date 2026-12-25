@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { prisma } from '../config/prisma.js'
+import { getCacheHealth } from '../config/redis.js'
 import { sendSuccess } from '../utils/apiResponse.js'
 import authRoutes from './auth.routes.js'
 import categoryRoutes from './category.routes.js'
@@ -34,12 +35,15 @@ const router = Router()
 router.get('/health', async (req, res, next) => {
   try {
     await prisma.$queryRaw`SELECT 1`
+    const cacheStatus = await getCacheHealth()
     return sendSuccess(
       res,
       {
         kind: 'eduwisata#health',
         status: 'UP',
         database: 'PostgreSQL Connected',
+        cacheMode: cacheStatus.profile,
+        cacheStatus,
         timestamp: new Date().toISOString(),
       },
       { context: 'eduwisata.system.health' },

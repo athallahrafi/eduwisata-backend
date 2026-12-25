@@ -42,4 +42,6 @@ router.post(
   uploadController.uploadSingleImage,
 )
 
+router.get('/private', uploadController.downloadPrivateFile)
+
 export default router

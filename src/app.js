@@ -25,8 +25,8 @@ import storeRoutes from './routes/store.routes.js'
 
 const app = express()
 
-// Trust 1 reverse proxy hop (Render/Nginx) so req.ip & rate limiters reflect real client IP
-app.set('trust proxy', 1)
+// Trust configured reverse proxy hops (Render/Nginx) so req.ip & rate limiters reflect real client IP
+app.set('trust proxy', env.TRUST_PROXY_HOPS)
 
 // Security headers (allow cross-origin image loading for frontend apps)
 app.use(
@@ -101,8 +101,8 @@ app.get('/api/v1/status', (_req, res) => {
 // Maintenance mode gate (after CORS/helmet/health/ready/status so clients receive readable 503 JSON)
 app.use(maintenanceMiddleware)
 
-// Static uploaded media files (local driver only; production uses Supabase Storage)
-if (env.STORAGE_DRIVER === 'local') {
+// Static uploaded media files (local driver when SERVE_LOCAL_MEDIA_VIA_EXPRESS=true; VPS serves via Nginx)
+if (env.STORAGE_DRIVER === 'local' && env.SERVE_LOCAL_MEDIA_VIA_EXPRESS) {
   const staticMediaOptions = {
     index: false,
     dotfiles: 'deny',

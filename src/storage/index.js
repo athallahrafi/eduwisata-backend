@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import crypto, { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
@@ -142,13 +142,66 @@ export function publicUrl(key, requestBaseUrl = '') {
   return `${base}/${cleanKey}`
 }
 
-export async function signedUrl(key, ttlSeconds = 60) {
+const resolveLocalSigningKey = (secretOverride = '') => {
+  const explicit = String(secretOverride || env.STORAGE_SIGNED_URL_SECRET || '').trim()
+  if (explicit) return explicit
+  // Domain-separated derivation when falling back to JWT_SECRET
+  return crypto.createHash('sha256').update(`eduwisata-local-storage:${env.JWT_SECRET}`).digest('hex')
+}
+
+export function createLocalSignedToken(key, ttlSeconds = 60, secretOverride = '') {
   const cleanKey = String(key || '').trim().replace(/^\/+/, '')
   if (!cleanKey) {
     throw ApiError.badRequest('Key storage tidak boleh kosong.')
   }
-  if (getDriver() !== 'supabase') return null
   const safeTtl = Math.min(Math.max(1, Math.trunc(Number(ttlSeconds) || 60)), 300)
+  const exp = Math.floor(Date.now() / 1000) + safeTtl
+  const payload = `${cleanKey}:${exp}`
+  const sig = crypto
+    .createHmac('sha256', resolveLocalSigningKey(secretOverride))
+    .update(payload)
+    .digest('base64url')
+  return { key: cleanKey, exp, sig }
+}
+
+export function verifyLocalSignedToken({ key, exp, sig }, secretOverride = '') {
+  const cleanKey = String(key || '').trim().replace(/^\/+/, '')
+  const expNum = Number(exp)
+  const sigStr = String(sig || '').trim()
+  if (!cleanKey || !Number.isInteger(expNum) || !sigStr) {
+    return false
+  }
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (expNum < nowSec) {
+    return false
+  }
+  const expected = crypto
+    .createHmac('sha256', resolveLocalSigningKey(secretOverride))
+    .update(`${cleanKey}:${expNum}`)
+    .digest('base64url')
+  const a = Buffer.from(sigStr, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
+export async function signedUrl(key, ttlSeconds = 60, options = {}) {
+  const cleanKey = String(key || '').trim().replace(/^\/+/, '')
+  if (!cleanKey) {
+    throw ApiError.badRequest('Key storage tidak boleh kosong.')
+  }
+  const safeTtl = Math.min(Math.max(1, Math.trunc(Number(ttlSeconds) || 60)), 300)
+  if (getDriver() !== 'supabase') {
+    const localEnabled =
+      Boolean(options.allowLocal) ||
+      Boolean(options.baseUrl) ||
+      Boolean((env.STORAGE_SIGNED_URL_SECRET || '').trim())
+    if (!localEnabled) return null
+    const { exp, sig } = createLocalSignedToken(cleanKey, safeTtl, options.secret)
+    const base = options.baseUrl ? String(options.baseUrl).replace(/\/+$/, '') : ''
+    const qs = new URLSearchParams({ key: cleanKey, exp: String(exp), sig }).toString()
+    return `${base}/api/v1/uploads/private?${qs}`
+  }
   const { data, error } = await getSupabase()
     .storage.from(bucketOf('PRIVATE'))
     .createSignedUrl(cleanKey, safeTtl)
