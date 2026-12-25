@@ -4,7 +4,39 @@ import { ApiError } from '../utils/ApiError.js'
 import { slugify } from '../utils/slugify.js'
 import { recordActivity } from './notification.service.js'
 
-const sanitizeArticleHtml = (html = '') =>
+const VALID_ARTICLE_IMAGE_ALIGNS = new Set([
+  'left',
+  'center',
+  'right',
+  'float-left',
+  'float-right',
+  'full',
+])
+
+const ALLOWED_FIGURE_CLASSES = [
+  'edu-article-figure',
+  'edu-img-align-left',
+  'edu-img-align-center',
+  'edu-img-align-right',
+  'edu-img-align-float-left',
+  'edu-img-align-float-right',
+  'edu-img-align-full',
+]
+
+const normalizeArticleImageAlign = (rawAlign = '') => {
+  const clean = String(rawAlign || '').trim().toLowerCase()
+  return VALID_ARTICLE_IMAGE_ALIGNS.has(clean) ? clean : 'center'
+}
+
+const clampArticleImageWidth = (rawWidth, align = 'center') => {
+  if (align === 'full') return 100
+  const parsed = Number.parseInt(String(rawWidth ?? ''), 10)
+  const base = Number.isFinite(parsed) ? parsed : 75
+  const max = align === 'float-left' || align === 'float-right' ? 65 : 100
+  return Math.min(Math.max(base, 20), max)
+}
+
+export const sanitizeArticleHtml = (html = '') =>
   sanitizeHtml(String(html || ''), {
     allowedTags: [
       'h1',
@@ -30,6 +62,8 @@ const sanitizeArticleHtml = (html = '') =>
       'li',
       'a',
       'img',
+      'figure',
+      'figcaption',
       'span',
       'div',
       'table',
@@ -41,8 +75,29 @@ const sanitizeArticleHtml = (html = '') =>
     ],
     allowedAttributes: {
       a: ['href', 'name', 'target', 'rel'],
-      img: ['src', 'alt', 'title', 'width', 'height', 'style'],
+      figure: ['class', 'style', 'data-align', 'data-width'],
+      figcaption: ['class'],
+      img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'class', 'style'],
       '*': ['class'],
+    },
+    allowedClasses: {
+      figure: ALLOWED_FIGURE_CLASSES,
+      figcaption: ['edu-article-figcaption'],
+      img: ['edu-article-img'],
+    },
+    allowedStyles: {
+      figure: {
+        width: [/^(?:100|[2-9]\d)%$/],
+      },
+      img: {
+        'max-width': [/^100%$/],
+        width: [/^(?:100|[2-9]\d)%$/],
+        height: [/^auto$/],
+        'border-radius': [/^\d+(?:\.\d+)?(?:px|rem)$/],
+        margin: [
+          /^(?:0|\d+(?:\.\d+)?(?:px|rem)|auto)(?:\s+(?:0|\d+(?:\.\d+)?(?:px|rem)|auto)){0,3}$/,
+        ],
+      },
     },
     allowedSchemes: ['http', 'https'],
     allowProtocolRelative: false,
@@ -54,6 +109,40 @@ const sanitizeArticleHtml = (html = '') =>
           ...(attribs.target === '_blank' ? { rel: 'noopener noreferrer' } : {}),
         },
       }),
+      figure: (tagName, attribs) => {
+        const alignFromClass = (attribs.class || '')
+          .split(/\s+/)
+          .find((cls) => cls.startsWith('edu-img-align-'))
+          ?.replace('edu-img-align-', '')
+        const align = normalizeArticleImageAlign(attribs['data-align'] || alignFromClass)
+        const styleWidthMatch = String(attribs.style || '').match(
+          /(?:^|;)\s*width\s*:\s*(\d{1,3})%/i,
+        )
+        const width = clampArticleImageWidth(
+          attribs['data-width'] || styleWidthMatch?.[1] || (align === 'full' ? 100 : 75),
+          align,
+        )
+        return {
+          tagName,
+          attribs: {
+            class: `edu-article-figure edu-img-align-${align}`,
+            'data-align': align,
+            'data-width': String(width),
+            style: `width: ${width}%`,
+          },
+        }
+      },
+      figcaption: (tagName) => ({
+        tagName,
+        attribs: { class: 'edu-article-figcaption' },
+      }),
+      img: (tagName, attribs) => {
+        const next = { ...attribs }
+        if (next.loading && next.loading !== 'lazy' && next.loading !== 'eager') {
+          delete next.loading
+        }
+        return { tagName, attribs: next }
+      },
     },
   })
 
