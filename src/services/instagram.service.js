@@ -227,8 +227,20 @@ export const createInstagramService = ({
     lastRefreshError = ''
   }
 
-  const isOauthConfigured = () =>
-    Boolean(config.IG_APP_ID && config.IG_APP_SECRET && config.IG_REDIRECT_URI)
+  const resolveOAuthMode = () => {
+    const raw = String(config.IG_OAUTH_MODE || 'auto').trim().toLowerCase()
+    if (raw === 'unified') return 'unified'
+    if (raw === 'instagram_login') return 'instagram_login'
+    return String(config.IG_LOGIN_CONFIG_ID || '').trim() ? 'unified' : 'instagram_login'
+  }
+
+  const isOauthConfigured = () => {
+    const baseReady = Boolean(config.IG_APP_ID && config.IG_APP_SECRET && config.IG_REDIRECT_URI)
+    if (resolveOAuthMode() === 'unified') {
+      return baseReady && Boolean(String(config.IG_LOGIN_CONFIG_ID || '').trim())
+    }
+    return baseReady
+  }
 
   const getTokenHealth = async () => {
     const tokenRecord = await readTokenFile()
@@ -255,8 +267,8 @@ export const createInstagramService = ({
       return { refreshed: false, reason: 'expired' }
     }
 
-    if (!tokenRecord.expiresAt) {
-      return { refreshed: false, reason: 'no_expiry_metadata' }
+    if (tokenRecord.neverExpires === true || !tokenRecord.expiresAt) {
+      return { refreshed: false, reason: 'non_expiring' }
     }
 
     const now = Date.now()
@@ -269,7 +281,7 @@ export const createInstagramService = ({
     }
 
     const tokenApiType = detectInstagramTokenType(tokenRecord.accessToken)
-    const fbVer = config.FB_GRAPH_API_VERSION || 'v22.0'
+    const fbVer = config.FB_GRAPH_API_VERSION || 'v25.0'
 
     try {
       let url
@@ -393,10 +405,11 @@ export const createInstagramService = ({
 
   const fetchFacebookGraphInstagramFeed = async (accessToken, settings, tokenRecord = null) => {
     const headers = { Authorization: `Bearer ${accessToken}` }
-    const fbVer = config.FB_GRAPH_API_VERSION || 'v22.0'
+    const fbVer = config.FB_GRAPH_API_VERSION || 'v25.0'
     const explicitIgId = String(
       tokenRecord?.igBusinessAccountId || config.IG_BUSINESS_ACCOUNT_ID || '',
     ).trim()
+    const targetUsername = String(settings.username || '').toLowerCase()
 
     let igAccount = null
 
@@ -414,52 +427,91 @@ export const createInstagramService = ({
       }
       igAccount = acctJson
     } else {
-      // 1) Coba sebagai Page Access Token (langsung punya instagram_business_account di /me)
-      const meUrl = `https://graph.facebook.com/${fbVer}/me?fields=id,name,username,profile_picture_url,instagram_business_account{id,username,name,profile_picture_url}`
-      const meRes = await fetchFn(meUrl, { headers })
-      const meJson = await meRes.json().catch(() => null)
-      if (!meRes.ok || meJson?.error) {
-        throw new Error(
-          formatMetaGraphError(
-            meJson?.error?.message || `Gagal memverifikasi token Facebook Graph (${meRes.status})`,
-            'facebook_graph',
-          ),
-        )
+      // 1) Unified Login / Business Integration System User (/me/assigned_instagram_accounts tanpa Facebook Page)
+      try {
+        const assignedUrl = `https://graph.facebook.com/${fbVer}/me/assigned_instagram_accounts?fields=id,username,name,profile_picture_url&limit=25`
+        const assignedRes = await fetchFn(assignedUrl, { headers })
+        const assignedJson = await assignedRes.json().catch(() => null)
+        if (assignedRes.ok && !assignedJson?.error && Array.isArray(assignedJson?.data)) {
+          const validAssigned = assignedJson.data.filter((item) => item?.id)
+          if (validAssigned.length > 0) {
+            const matched = validAssigned.find(
+              (item) => String(item.username || '').toLowerCase() === targetUsername,
+            )
+            igAccount = matched || validAssigned[0]
+            if (!igAccount.username || !igAccount.profile_picture_url) {
+              try {
+                const detailUrl = `https://graph.facebook.com/${fbVer}/${encodeURIComponent(igAccount.id)}?fields=id,username,name,profile_picture_url`
+                const detailRes = await fetchFn(detailUrl, { headers })
+                const detailJson = await detailRes.json().catch(() => null)
+                if (detailRes.ok && detailJson?.id && !detailJson?.error) {
+                  igAccount = { ...igAccount, ...detailJson }
+                }
+              } catch {
+                // Best-effort enrichment; lanjutkan dengan data dari assigned_instagram_accounts
+              }
+            }
+          }
+        }
+      } catch {
+        // Edge assigned_instagram_accounts tidak selalu tersedia untuk User/Page token klasik -> lanjut fallback
       }
-      if (meJson?.instagram_business_account?.id) {
-        igAccount = meJson.instagram_business_account
-      } else {
-        // 2) Coba sebagai User Access Token (/me/accounts -> cari Facebook Page yang terhubung ke IG)
-        const accountsUrl = `https://graph.facebook.com/${fbVer}/me/accounts?fields=id,name,instagram_business_account{id,username,name,profile_picture_url}&limit=25`
-        const accountsRes = await fetchFn(accountsUrl, { headers })
-        const accountsJson = await accountsRes.json().catch(() => null)
-        if (!accountsRes.ok || accountsJson?.error) {
+
+      // 2) Facebook Page Access Token (langsung punya instagram_business_account di /me)
+      if (!igAccount?.id) {
+        const meUrl = `https://graph.facebook.com/${fbVer}/me?fields=id,name,username,profile_picture_url,instagram_business_account{id,username,name,profile_picture_url}`
+        const meRes = await fetchFn(meUrl, { headers })
+        const meJson = await meRes.json().catch(() => null)
+        if (!meRes.ok || meJson?.error) {
           throw new Error(
             formatMetaGraphError(
-              accountsJson?.error?.message ||
-                `Gagal membaca daftar Facebook Page (${accountsRes.status})`,
+              meJson?.error?.message ||
+                `Gagal memverifikasi token Facebook Graph (${meRes.status})`,
               'facebook_graph',
             ),
           )
         }
-        const pagesWithIg = (Array.isArray(accountsJson?.data) ? accountsJson.data : []).filter(
-          (page) => page?.instagram_business_account?.id,
-        )
-        if (pagesWithIg.length > 0) {
-          const targetUsername = String(settings.username || '').toLowerCase()
-          const matched = pagesWithIg.find(
-            (page) =>
-              String(page.instagram_business_account.username || '').toLowerCase() ===
-              targetUsername,
+        if (meJson?.instagram_business_account?.id) {
+          igAccount = meJson.instagram_business_account
+        }
+      }
+
+      // 3) Facebook User Access Token klasik (/me/accounts -> cari Facebook Page yang terhubung ke IG)
+      if (!igAccount?.id) {
+        const accountsUrl = `https://graph.facebook.com/${fbVer}/me/accounts?fields=id,name,instagram_business_account{id,username,name,profile_picture_url}&limit=25`
+        const accountsRes = await fetchFn(accountsUrl, { headers })
+        const accountsJson = await accountsRes.json().catch(() => null)
+        if (!accountsRes.ok || accountsJson?.error) {
+          const errCode = Number(accountsJson?.error?.code)
+          const errType = String(accountsJson?.error?.type || '')
+          if (errCode === 190 || (errType === 'OAuthException' && !errCode)) {
+            throw new Error(
+              formatMetaGraphError(
+                accountsJson?.error?.message ||
+                  `Gagal membaca daftar Facebook Page (${accountsRes.status})`,
+                'facebook_graph',
+              ),
+            )
+          }
+        } else {
+          const pagesWithIg = (Array.isArray(accountsJson?.data) ? accountsJson.data : []).filter(
+            (page) => page?.instagram_business_account?.id,
           )
-          igAccount = (matched || pagesWithIg[0]).instagram_business_account
+          if (pagesWithIg.length > 0) {
+            const matched = pagesWithIg.find(
+              (page) =>
+                String(page.instagram_business_account.username || '').toLowerCase() ===
+                targetUsername,
+            )
+            igAccount = (matched || pagesWithIg[0]).instagram_business_account
+          }
         }
       }
     }
 
     if (!igAccount?.id) {
       throw new Error(
-        'Token Facebook Graph API (EAA...) terbaca, tetapi tidak ditemukan akun Instagram Business/Creator yang terhubung ke Facebook Page. Pastikan izin pages_show_list & instagram_basic aktif serta akun IG terhubung ke Facebook Page, atau gunakan token IGAA... dari menu Instagram -> API setup with Instagram login.',
+        'Token Graph API (EAA...) terbaca, tetapi tidak ditemukan akun Instagram profesional yang dapat diakses. Untuk Unified Login, pastikan akun IG sudah dibagikan ke Business Portfolio (cek /me/assigned_instagram_accounts) atau isi IG Account ID secara manual. Untuk Facebook Login lama, pastikan akun IG terhubung ke Facebook Page dengan izin pages_show_list & instagram_basic.',
       )
     }
 
@@ -504,6 +556,7 @@ export const createInstagramService = ({
       posts,
       total: posts.length,
       source: 'instagram',
+      igAccountId: String(igAccount.id),
     }
   }
 
@@ -707,7 +760,15 @@ export const createInstagramService = ({
       liveSyncReady,
       connectionState,
       tokenApiType,
-      igBusinessAccountId: tokenRecord?.igBusinessAccountId || config.IG_BUSINESS_ACCOUNT_ID || null,
+      tokenNeverExpires: Boolean(
+        tokenRecord?.neverExpires || (tokenRecord && !tokenRecord.expiresAt && !tokenRecord.fromEnv),
+      ),
+      oauthMode: resolveOAuthMode(),
+      igBusinessAccountId:
+        tokenRecord?.igBusinessAccountId ||
+        config.IG_BUSINESS_ACCOUNT_ID ||
+        memoryCache?.igAccountId ||
+        null,
       tokenExpired: expired,
       oauthConfigured: isOauthConfigured(),
       source: liveSyncReady ? 'instagram' : 'contoh',
@@ -725,7 +786,7 @@ export const createInstagramService = ({
   }
 
   const saveManualAccessToken = async (
-    { accessToken, expiresInDays = 60, igBusinessAccountId = '' },
+    { accessToken, expiresInDays = 60, igBusinessAccountId = '', neverExpires = false },
     user,
   ) => {
     const cleanToken = typeof accessToken === 'string' ? accessToken.trim() : ''
@@ -735,18 +796,20 @@ export const createInstagramService = ({
 
     const cleanIgId = typeof igBusinessAccountId === 'string' ? igBusinessAccountId.trim() : ''
     const apiMode = detectInstagramTokenType(cleanToken)
+    const isNonExpiring = Boolean(neverExpires)
     const now = Date.now()
     const days = Math.min(365, Math.max(1, Number(expiresInDays) || 60))
-    const expiresIn = days * 24 * 60 * 60
+    const expiresIn = isNonExpiring ? null : days * 24 * 60 * 60
     const tokenPayload = {
       accessToken: cleanToken,
       tokenType: 'bearer',
       apiMode,
+      neverExpires: isNonExpiring,
       ...(cleanIgId ? { igBusinessAccountId: cleanIgId } : {}),
       expiresIn,
       obtainedAt: now,
       refreshedAt: now,
-      expiresAt: now + expiresIn * 1000,
+      expiresAt: isNonExpiring ? null : now + expiresIn * 1000,
       sourceType: 'manual',
     }
 
@@ -771,9 +834,12 @@ export const createInstagramService = ({
   }
 
   const createOAuthAuthorizeUrl = ({ adminKey, bypassAdminKey = false } = {}) => {
+    const oauthMode = resolveOAuthMode()
     if (!isOauthConfigured()) {
       throw ApiError.badRequest(
-        'Kredensial Meta OAuth (IG_APP_ID, IG_APP_SECRET, IG_REDIRECT_URI) belum dikonfigurasi di backend.',
+        oauthMode === 'unified'
+          ? 'Kredensial Meta Unified Login OAuth (IG_APP_ID, IG_APP_SECRET, IG_REDIRECT_URI, IG_LOGIN_CONFIG_ID) belum dikonfigurasi di backend.'
+          : 'Kredensial Meta OAuth (IG_APP_ID, IG_APP_SECRET, IG_REDIRECT_URI) belum dikonfigurasi di backend.',
       )
     }
     if (!bypassAdminKey) {
@@ -788,7 +854,17 @@ export const createInstagramService = ({
     }
 
     const state = crypto.randomBytes(24).toString('hex')
-    oauthStates.set(state, { expiresAt: now + OAUTH_STATE_TTL_MS })
+    oauthStates.set(state, { expiresAt: now + OAUTH_STATE_TTL_MS, oauthMode })
+
+    if (oauthMode === 'unified') {
+      const authUrl = new URL('https://www.facebook.com/dialog/oauth')
+      authUrl.searchParams.set('client_id', config.IG_APP_ID)
+      authUrl.searchParams.set('config_id', String(config.IG_LOGIN_CONFIG_ID).trim())
+      authUrl.searchParams.set('redirect_uri', config.IG_REDIRECT_URI)
+      authUrl.searchParams.set('response_type', 'code')
+      authUrl.searchParams.set('state', state)
+      return { url: authUrl.toString(), state, oauthMode }
+    }
 
     const authUrl = new URL('https://www.instagram.com/oauth/authorize')
     authUrl.searchParams.set('enable_fb_login', '0')
@@ -799,7 +875,7 @@ export const createInstagramService = ({
     authUrl.searchParams.set('scope', 'instagram_business_basic')
     authUrl.searchParams.set('state', state)
 
-    return { url: authUrl.toString(), state }
+    return { url: authUrl.toString(), state, oauthMode }
   }
 
   const handleOAuthCallback = async ({ code, state }) => {
@@ -816,8 +892,60 @@ export const createInstagramService = ({
       throw ApiError.badRequest('State OAuth sudah kedaluwarsa (lebih dari 10 menit).')
     }
 
-    if (!code) {
+    const cleanCode = String(code || '')
+      .replace(/#_$/, '')
+      .trim()
+    if (!cleanCode) {
       throw ApiError.badRequest('Kode otorisasi OAuth tidak ditemukan.')
+    }
+
+    const now = Date.now()
+    if (stateRecord.oauthMode === 'unified') {
+      const fbVer = config.FB_GRAPH_API_VERSION || 'v25.0'
+      const exchangeUrl = new URL(`https://graph.facebook.com/${fbVer}/oauth/access_token`)
+      exchangeUrl.searchParams.set('client_id', config.IG_APP_ID)
+      exchangeUrl.searchParams.set('client_secret', config.IG_APP_SECRET)
+      exchangeUrl.searchParams.set('redirect_uri', config.IG_REDIRECT_URI)
+      exchangeUrl.searchParams.set('code', cleanCode)
+
+      const res = await fetchFn(exchangeUrl.toString())
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.access_token) {
+        throw ApiError.badRequest(
+          formatMetaGraphError(
+            data?.error?.message ||
+              data?.error_message ||
+              'Gagal menukar code OAuth Unified Login menjadi access token.',
+            'facebook_graph',
+          ),
+        )
+      }
+
+      const rawExpiresIn = Number(data.expires_in)
+      const hasExpiry = Number.isFinite(rawExpiresIn) && rawExpiresIn > 0
+      const tokenPayload = {
+        accessToken: data.access_token,
+        tokenType: data.token_type || 'bearer',
+        apiMode: 'facebook_graph',
+        neverExpires: !hasExpiry,
+        expiresIn: hasExpiry ? rawExpiresIn : null,
+        obtainedAt: now,
+        refreshedAt: now,
+        expiresAt: hasExpiry ? now + rawExpiresIn * 1000 : null,
+        sourceType: 'unified_oauth',
+      }
+      await writeTokenFile(tokenPayload)
+      memoryCache = null
+      lastRefreshError = ''
+
+      await getPosts(MAX_POSTS, { forceRefresh: true }).catch(() => {})
+
+      return {
+        connected: true,
+        expiresAt: tokenPayload.expiresAt ? new Date(tokenPayload.expiresAt).toISOString() : null,
+        neverExpires: tokenPayload.neverExpires,
+        oauthMode: 'unified',
+      }
     }
 
     const formBody = new URLSearchParams({
@@ -825,7 +953,7 @@ export const createInstagramService = ({
       client_secret: config.IG_APP_SECRET,
       grant_type: 'authorization_code',
       redirect_uri: config.IG_REDIRECT_URI,
-      code,
+      code: cleanCode,
     })
 
     const shortRes = await fetchFn('https://api.instagram.com/oauth/access_token', {
@@ -855,16 +983,17 @@ export const createInstagramService = ({
       )
     }
 
-    const now = Date.now()
     const expiresIn = Number(longJson.expires_in) || 60 * 24 * 60 * 60
     const tokenPayload = {
       accessToken: longJson.access_token,
       tokenType: longJson.token_type || 'bearer',
+      apiMode: 'instagram_login',
       expiresIn,
       obtainedAt: now,
       refreshedAt: now,
       expiresAt: now + expiresIn * 1000,
       userId: shortJson.user_id || null,
+      sourceType: 'oauth',
     }
     await writeTokenFile(tokenPayload)
     memoryCache = null

@@ -60,6 +60,7 @@ export const saveInstagramTokenSchema = {
           message: 'IG_ACCESS_TOKEN tidak boleh mengandung spasi atau baris baru.',
         }),
       expiresInDays: z.coerce.number().int().min(1).max(365).optional().default(60),
+      neverExpires: z.boolean().optional().default(false),
       igBusinessAccountId: z
         .union([z.string(), z.null(), z.undefined()])
         .transform((val) => (typeof val === 'string' ? val.trim() : ''))

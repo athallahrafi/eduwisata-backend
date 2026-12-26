@@ -502,7 +502,196 @@ describe('Instagram API Service (OAuth, Refresh, Cache & Sample Fallback)', () =
     assert.equal(badStatus.connectionState, 'error')
     assert.equal(badStatus.liveSyncReady, false)
     assert.equal(badStatus.source, 'contoh')
-    assert.match(badStatus.lastRefreshError, /tidak ditemukan akun Instagram Business\/Creator/i)
+    assert.match(badStatus.lastRefreshError, /tidak ditemukan akun Instagram profesional/i)
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('supports Unified Login BISU token (EAA... without Facebook Page) via /me/assigned_instagram_accounts and skips refresh', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-unified-bisu-'))
+    const { db, notify } = createInMemorySettingStub()
+    const calledUrls = []
+
+    const mockFetch = async (url) => {
+      const target = String(url)
+      calledUrls.push(target)
+      if (target.startsWith('https://graph.facebook.com/v25.0/me/assigned_instagram_accounts')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                {
+                  id: '17841455555',
+                  username: 'belikayu.unified',
+                  name: 'Eduwisata Belik Ayu Unified',
+                  profile_picture_url: '',
+                },
+              ],
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v25.0/17841455555/media')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                {
+                  id: 'unified_post_1',
+                  caption: 'Post dari Unified Login BISU',
+                  media_type: 'IMAGE',
+                  media_url: '',
+                  permalink: 'https://www.instagram.com/p/unified1/',
+                  timestamp: '2026-12-25T10:00:00+0000',
+                },
+              ],
+            }
+          },
+        }
+      }
+      throw new Error(`Unexpected URL: ${target}`)
+    }
+
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_APP_ID: 'meta_app_1',
+        IG_APP_SECRET: 'meta_sec_1',
+        FB_GRAPH_API_VERSION: 'v25.0',
+        IG_CACHE_TTL_MINUTES: 60,
+        STORAGE_DRIVER: 'local',
+      },
+      fetchFn: mockFetch,
+      tokenStorePath: path.join(tmpDir, 'token.json'),
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const status = await service.saveManualAccessToken(
+      { accessToken: 'EAA_UNIFIED_BISU_MOCK_TOKEN_12345', neverExpires: true },
+      { id: 'usr_admin', name: 'Admin' },
+    )
+    assert.equal(status.liveSyncReady, true)
+    assert.equal(status.connectionState, 'live')
+    assert.equal(status.tokenApiType, 'facebook_graph')
+    assert.equal(status.tokenNeverExpires, true)
+    assert.equal(status.tokenExpiresAt, null)
+    assert.equal(status.igBusinessAccountId, '17841455555')
+    assert.equal(calledUrls.some((u) => u.includes('/me/accounts')), false)
+
+    const refreshRes = await service.maybeRefreshToken()
+    assert.equal(refreshRes.refreshed, false)
+    assert.equal(refreshRes.reason, 'non_expiring')
+    assert.equal(calledUrls.some((u) => u.includes('oauth/access_token')), false)
+
+    const feed = await service.getPosts(5)
+    assert.equal(feed.source, 'instagram')
+    assert.equal(feed.posts[0].id, 'unified_post_1')
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('supports Unified Login OAuth flow via facebook.com/dialog/oauth and config_id', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-unified-oauth-'))
+    const { db, notify } = createInMemorySettingStub()
+    const tokenPath = path.join(tmpDir, 'token.json')
+    const calledUrls = []
+
+    const mockFetch = async (url) => {
+      const target = String(url)
+      calledUrls.push(target)
+      if (target.startsWith('https://graph.facebook.com/v25.0/oauth/access_token')) {
+        assert.ok(target.includes('client_id=meta_app_99'))
+        assert.ok(target.includes('client_secret=meta_sec_99'))
+        assert.ok(target.includes('code=unified_code'))
+        assert.equal(target.includes('%23_'), false)
+        return {
+          ok: true,
+          async json() {
+            return {
+              access_token: 'EAA_UNIFIED_OAUTH_TOKEN_987654321',
+              token_type: 'bearer',
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v25.0/me/assigned_instagram_accounts')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                {
+                  id: '17841466666',
+                  username: 'belikayu.oauth',
+                  name: 'Belik Ayu OAuth',
+                },
+              ],
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v25.0/17841466666?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              id: '17841466666',
+              username: 'belikayu.oauth',
+              name: 'Belik Ayu OAuth',
+              profile_picture_url: '',
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v25.0/17841466666/media')) {
+        return { ok: true, async json() { return { data: [] } } }
+      }
+      throw new Error(`Unexpected URL: ${target}`)
+    }
+
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_APP_ID: 'meta_app_99',
+        IG_APP_SECRET: 'meta_sec_99',
+        IG_REDIRECT_URI: 'https://api.example.com/auth/instagram/callback',
+        IG_LOGIN_CONFIG_ID: '123456789012345',
+        IG_OAUTH_MODE: 'auto',
+        FB_GRAPH_API_VERSION: 'v25.0',
+        IG_CACHE_TTL_MINUTES: 60,
+        STORAGE_DRIVER: 'local',
+      },
+      fetchFn: mockFetch,
+      tokenStorePath: tokenPath,
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const auth = service.createOAuthAuthorizeUrl({ bypassAdminKey: true })
+    assert.ok(auth.url.startsWith('https://www.facebook.com/dialog/oauth?'))
+    assert.ok(auth.url.includes('config_id=123456789012345'))
+    assert.ok(auth.url.includes('response_type=code'))
+    assert.equal(auth.oauthMode, 'unified')
+
+    const cb = await service.handleOAuthCallback({ code: 'unified_code#_', state: auth.state })
+    assert.equal(cb.connected, true)
+    assert.equal(cb.neverExpires, true)
+    assert.equal(cb.expiresAt, null)
+    assert.equal(cb.oauthMode, 'unified')
+
+    const stored = JSON.parse(await fs.readFile(tokenPath, 'utf8'))
+    assert.equal(stored.sourceType, 'unified_oauth')
+    assert.equal(stored.neverExpires, true)
+    assert.equal(stored.apiMode, 'facebook_graph')
+
+    const status = await service.getDetailedStatus()
+    assert.equal(status.oauthMode, 'unified')
+    assert.equal(status.tokenSource, 'unified_oauth')
+    assert.equal(status.tokenNeverExpires, true)
+    assert.equal(status.igBusinessAccountId, '17841466666')
 
     await fs.rm(tmpDir, { recursive: true, force: true })
   })
@@ -775,5 +964,30 @@ describe('Instagram HTTP Endpoints & Deploy CORS Rules', () => {
     assert.equal(del.status, 200)
     const delJson = await del.json()
     assert.equal(delJson.data.instagramConnected, false)
+
+    // Non-expiring token (Unified Login / System User) payload
+    const perm = await fetch(`${baseUrl}/api/v1/instagram/token`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${validAdminToken}`,
+      },
+      body: JSON.stringify({
+        accessToken: 'EAA_TEST_PERMANENT_SYSTEM_USER_TOKEN_1234',
+        neverExpires: true,
+      }),
+    })
+    assert.equal(perm.status, 200)
+    const permJson = await perm.json()
+    assert.equal(permJson.data.instagramConnected, true)
+    assert.equal(permJson.data.tokenNeverExpires, true)
+    assert.equal(permJson.data.tokenExpiresAt, null)
+    assert.equal(permJson.data.tokenApiType, 'facebook_graph')
+    assert.equal(JSON.stringify(permJson).includes('EAA_TEST_PERMANENT_SYSTEM_USER_TOKEN_1234'), false)
+
+    await fetch(`${baseUrl}/api/v1/instagram/token`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${validAdminToken}` },
+    })
   })
 })

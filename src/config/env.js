@@ -171,13 +171,15 @@ export const envSchema = z
     STORAGE_BUCKET_PUBLIC: bucketNameSchema('media-public', 'STORAGE_BUCKET_PUBLIC'),
     STORAGE_BUCKET_PRIVATE: bucketNameSchema('docs-private', 'STORAGE_BUCKET_PRIVATE'),
 
-    // Konfigurasi Instagram API (mendukung Instagram Login IGAA... & Facebook Graph EAA...)
+    // Konfigurasi Instagram API (Unified Login EAA..., legacy Instagram Login IGAA..., & Facebook Graph EAA...)
     IG_APP_ID: z.string().default(''),
     IG_APP_SECRET: z.string().default(''),
     IG_REDIRECT_URI: z.string().default(''),
+    IG_LOGIN_CONFIG_ID: z.string().default(''),
+    IG_OAUTH_MODE: z.enum(['auto', 'unified', 'instagram_login']).default('auto'),
     IG_ACCESS_TOKEN: z.string().default(''),
     IG_GRAPH_API_VERSION: z.string().default('v25.0'),
-    FB_GRAPH_API_VERSION: z.string().default('v22.0'),
+    FB_GRAPH_API_VERSION: z.string().default('v25.0'),
     IG_BUSINESS_ACCOUNT_ID: z.string().default(''),
     ADMIN_KEY: z.string().default(''),
     IG_CACHE_TTL_MINUTES: z.coerce.number().int().positive().default(60),
@@ -245,6 +247,15 @@ export const envSchema = z
         code: 'custom',
         path: ['IG_BUSINESS_ACCOUNT_ID'],
         message: 'IG_BUSINESS_ACCOUNT_ID harus berupa angka 5–30 digit.',
+      })
+    }
+
+    const rawLoginConfigId = data.IG_LOGIN_CONFIG_ID.trim()
+    if (rawLoginConfigId !== '' && !/^\d{5,30}$/.test(rawLoginConfigId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['IG_LOGIN_CONFIG_ID'],
+        message: 'IG_LOGIN_CONFIG_ID harus berupa angka 5–30 digit.',
       })
     }
   })
