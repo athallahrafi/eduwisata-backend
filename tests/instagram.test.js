@@ -7,7 +7,11 @@ import jwt from 'jsonwebtoken'
 import app from '../src/app.js'
 import { env } from '../src/config/env.js'
 import { prisma } from '../src/config/prisma.js'
-import { createInstagramService, parseInstagramLimit } from '../src/services/instagram.service.js'
+import {
+  createInstagramService,
+  detectInstagramTokenType,
+  parseInstagramLimit,
+} from '../src/services/instagram.service.js'
 
 function createInMemorySettingStub() {
   const settings = new Map()
@@ -276,6 +280,304 @@ describe('Instagram API Service (OAuth, Refresh, Cache & Sample Fallback)', () =
     assert.equal(manualStatus.accessToken, undefined)
     const storedAfterManual = JSON.parse(await fs.readFile(tokenPath, 'utf8'))
     assert.equal(storedAfterManual.accessToken, 'IG_MANUAL_DASHBOARD_TOKEN_1234567890')
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('detects EAA... (Facebook Graph) vs IG... (Instagram Login) token types accurately', () => {
+    assert.equal(detectInstagramTokenType('EAAVtBxOuVs8BTestToken12345'), 'facebook_graph')
+    assert.equal(detectInstagramTokenType('IGAA_TestInstagramLoginToken123'), 'instagram_login')
+    assert.equal(detectInstagramTokenType('IGQVJ_LegacyFormatToken'), 'instagram_login')
+  })
+
+  it('supports EAA... Facebook User Token via /me/accounts discovery and fb_exchange_token refresh', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-fb-user-'))
+    const tokenPath = path.join(tmpDir, 'token.json')
+    const now = Date.now()
+    await fs.writeFile(
+      tokenPath,
+      JSON.stringify({
+        accessToken: 'EAA_MOCK_USER_TOKEN_1234567890',
+        obtainedAt: now - 50 * 24 * 60 * 60 * 1000,
+        refreshedAt: now - 50 * 24 * 60 * 60 * 1000,
+        expiresAt: now + 10 * 24 * 60 * 60 * 1000,
+      }),
+      { mode: 0o600 },
+    )
+
+    const calledUrls = []
+    const mockFetch = async (url) => {
+      const target = String(url)
+      calledUrls.push(target)
+      if (target.startsWith('https://graph.facebook.com/v22.0/oauth/access_token')) {
+        return {
+          ok: true,
+          async json() {
+            return { access_token: 'EAA_REFRESHED_USER_TOKEN_999999', expires_in: 5184000 }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v22.0/me?')) {
+        return { ok: true, async json() { return { id: 'fb_user_1', name: 'Admin' } } }
+      }
+      if (target.startsWith('https://graph.facebook.com/v22.0/me/accounts?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                { id: 'page_empty', name: 'Page Tanpa IG' },
+                {
+                  id: 'page_belik',
+                  name: 'Eduwisata Belik Ayu',
+                  instagram_business_account: {
+                    id: '17841400000123456',
+                    username: 'naraksaberdampak.uad2026',
+                    name: 'Eduwisata Belik Ayu',
+                    profile_picture_url: '',
+                  },
+                },
+              ],
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v22.0/17841400000123456/media?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                {
+                  id: 'fb_ig_post_1',
+                  caption: 'Post dari Facebook Graph',
+                  media_type: 'IMAGE',
+                  media_url: '',
+                  permalink: 'https://www.instagram.com/p/fb1/',
+                  timestamp: '2026-12-20T09:00:00+0000',
+                },
+              ],
+            }
+          },
+        }
+      }
+      return { ok: false, status: 404, async json() { return {} } }
+    }
+
+    const { db, notify } = createInMemorySettingStub()
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_APP_ID: 'fb_app_1',
+        IG_APP_SECRET: 'fb_sec_1',
+        FB_GRAPH_API_VERSION: 'v22.0',
+        IG_GRAPH_API_VERSION: 'v25.0',
+        IG_CACHE_TTL_MINUTES: 60,
+        STORAGE_DRIVER: 'local',
+      },
+      fetchFn: mockFetch,
+      tokenStorePath: tokenPath,
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const feed = await service.getPosts(5)
+    assert.equal(feed.source, 'instagram')
+    assert.equal(feed.posts.length, 1)
+    assert.equal(feed.posts[0].id, 'fb_ig_post_1')
+    assert.ok(calledUrls.some((u) => u.startsWith('https://graph.facebook.com/v22.0/oauth/access_token')))
+    assert.equal(calledUrls.some((u) => u.includes('graph.instagram.com')), false)
+
+    const status = await service.getDetailedStatus()
+    assert.equal(status.tokenApiType, 'facebook_graph')
+    assert.equal(status.liveSyncReady, true)
+    assert.equal(status.connectionState, 'live')
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('supports EAA... Facebook Page Token and explicit igBusinessAccountId, and reports honest error state when missing IG account', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-fb-page-'))
+    const { db, notify } = createInMemorySettingStub()
+
+    const mockFetchPage = async (url) => {
+      const target = String(url)
+      if (target.startsWith('https://graph.facebook.com/v22.0/me?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              id: 'page_1',
+              name: 'Page Belik Ayu',
+              instagram_business_account: {
+                id: '17841499999',
+                username: 'belikayu.page',
+                name: 'Belik Ayu Page',
+                profile_picture_url: '',
+              },
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v22.0/17841499999/media?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: [
+                {
+                  id: 'page_post_1',
+                  caption: 'Post Page Token',
+                  media_type: 'CAROUSEL_ALBUM',
+                  media_url: '',
+                  permalink: 'https://www.instagram.com/p/page1/',
+                  timestamp: '2026-12-21T10:00:00+0000',
+                },
+              ],
+            }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v22.0/17841488888?')) {
+        return {
+          ok: true,
+          async json() {
+            return { id: '17841488888', username: 'explicit.ig', name: 'Explicit IG' }
+          },
+        }
+      }
+      if (target.startsWith('https://graph.facebook.com/v22.0/17841488888/media?')) {
+        return { ok: true, async json() { return { data: [] } } }
+      }
+      return { ok: false, status: 404, async json() { return {} } }
+    }
+
+    const pageService = createInstagramService({
+      db,
+      notify,
+      config: { FB_GRAPH_API_VERSION: 'v22.0', IG_CACHE_TTL_MINUTES: 60, STORAGE_DRIVER: 'local' },
+      fetchFn: mockFetchPage,
+      tokenStorePath: path.join(tmpDir, 'token.json'),
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const savedPageStatus = await pageService.saveManualAccessToken(
+      { accessToken: 'EAA_MOCK_PAGE_TOKEN_1234567890', expiresInDays: 60 },
+      { id: 'usr_admin', name: 'Admin' },
+    )
+    assert.equal(savedPageStatus.connectionState, 'live')
+    assert.equal(savedPageStatus.liveSyncReady, true)
+    assert.equal(savedPageStatus.tokenApiType, 'facebook_graph')
+
+    const explicitStatus = await pageService.saveManualAccessToken(
+      {
+        accessToken: 'EAA_MOCK_EXPLICIT_TOKEN_12345678',
+        expiresInDays: 60,
+        igBusinessAccountId: '17841488888',
+      },
+      { id: 'usr_admin', name: 'Admin' },
+    )
+    assert.equal(explicitStatus.connectionState, 'live')
+    assert.equal(explicitStatus.igBusinessAccountId, '17841488888')
+
+    // Token EAA tanpa akun IG terhubung -> status error jujur (bukan live)
+    const noIgService = createInstagramService({
+      db,
+      notify,
+      config: { FB_GRAPH_API_VERSION: 'v22.0', IG_CACHE_TTL_MINUTES: 60, STORAGE_DRIVER: 'local' },
+      fetchFn: async (url) => {
+        if (String(url).includes('/me/accounts')) {
+          return { ok: true, async json() { return { data: [] } } }
+        }
+        return { ok: true, async json() { return { id: 'fb_user_empty' } } }
+      },
+      tokenStorePath: path.join(tmpDir, 'token-empty.json'),
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    const badStatus = await noIgService.saveManualAccessToken(
+      { accessToken: 'EAA_NO_IG_ACCOUNT_TOKEN_123456', expiresInDays: 60 },
+      { id: 'usr_admin', name: 'Admin' },
+    )
+    assert.equal(badStatus.connectionState, 'error')
+    assert.equal(badStatus.liveSyncReady, false)
+    assert.equal(badStatus.source, 'contoh')
+    assert.match(badStatus.lastRefreshError, /tidak ditemukan akun Instagram Business\/Creator/i)
+
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('uploads Instagram media cache via cloud uploader when provided (no broken Vercel relative path)', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ig-cloud-cache-'))
+    const { db, notify } = createInMemorySettingStub()
+    const uploads = []
+
+    const service = createInstagramService({
+      db,
+      notify,
+      config: {
+        IG_GRAPH_API_VERSION: 'v25.0',
+        IG_CACHE_TTL_MINUTES: 60,
+        STORAGE_DRIVER: 'supabase',
+      },
+      uploadPublicMedia: async ({ key, contentType }) => {
+        uploads.push({ key, contentType })
+        return { url: `https://example.supabase.co/storage/v1/object/public/media-public/${key}` }
+      },
+      fetchFn: async (url) => {
+        const target = String(url)
+        if (target.includes('/me?')) {
+          return {
+            ok: true,
+            async json() {
+              return {
+                user_id: '42',
+                username: 'belikayu',
+                name: 'Belik Ayu',
+                profile_picture_url: 'https://cdn.example.com/av.jpg',
+              }
+            },
+          }
+        }
+        if (target.includes('/me/media')) {
+          return {
+            ok: true,
+            async json() {
+              return {
+                data: [
+                  {
+                    id: 'p42',
+                    caption: 'Cloud cache',
+                    media_type: 'IMAGE',
+                    media_url: 'https://cdn.example.com/post.jpg',
+                    permalink: 'https://www.instagram.com/p/42/',
+                    timestamp: '2026-12-22T08:00:00+0000',
+                  },
+                ],
+              }
+            },
+          }
+        }
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'image/jpeg' }),
+          async arrayBuffer() {
+            return new Uint8Array([1, 2, 3]).buffer
+          },
+        }
+      },
+      tokenStorePath: path.join(tmpDir, 'token.json'),
+      mediaCacheDir: path.join(tmpDir, 'media'),
+    })
+
+    await service.saveManualAccessToken(
+      { accessToken: 'IGAA_CLOUD_CACHE_TEST_TOKEN_12345', expiresInDays: 60 },
+      { id: 'usr_admin', name: 'Admin' },
+    )
+    const feed = await service.getPosts(5)
+    assert.ok(feed.profile.avatarUrl.startsWith('https://example.supabase.co/'))
+    assert.ok(feed.posts[0].imageUrl.startsWith('https://example.supabase.co/'))
+    assert.equal(uploads.length, 2)
 
     await fs.rm(tmpDir, { recursive: true, force: true })
   })

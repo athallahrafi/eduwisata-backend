@@ -60,6 +60,14 @@ export const saveInstagramTokenSchema = {
           message: 'IG_ACCESS_TOKEN tidak boleh mengandung spasi atau baris baru.',
         }),
       expiresInDays: z.coerce.number().int().min(1).max(365).optional().default(60),
+      igBusinessAccountId: z
+        .union([z.string(), z.null(), z.undefined()])
+        .transform((val) => (typeof val === 'string' ? val.trim() : ''))
+        .refine((val) => val === '' || /^\d{5,30}$/.test(val), {
+          message: 'IG Business Account ID harus berupa angka 5–30 digit.',
+        })
+        .optional()
+        .default(''),
     })
     .strict(),
 }

@@ -152,6 +152,7 @@ export const envSchema = z
     SESSION_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(5 * 60 * 1000),
     CORS_ORIGINS: z.string().default(''),
     CLIENT_ORIGIN: z.string().default(''),
+    DASHBOARD_ORIGIN: z.string().default(''),
     ENABLE_DOCS: z.string().default(''),
     MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(2),
 
@@ -170,11 +171,14 @@ export const envSchema = z
     STORAGE_BUCKET_PUBLIC: bucketNameSchema('media-public', 'STORAGE_BUCKET_PUBLIC'),
     STORAGE_BUCKET_PRIVATE: bucketNameSchema('docs-private', 'STORAGE_BUCKET_PRIVATE'),
 
-    // Konfigurasi Instagram API with Instagram Login (opsional saat fallback mode contoh)
+    // Konfigurasi Instagram API (mendukung Instagram Login IGAA... & Facebook Graph EAA...)
     IG_APP_ID: z.string().default(''),
     IG_APP_SECRET: z.string().default(''),
     IG_REDIRECT_URI: z.string().default(''),
     IG_ACCESS_TOKEN: z.string().default(''),
+    IG_GRAPH_API_VERSION: z.string().default('v25.0'),
+    FB_GRAPH_API_VERSION: z.string().default('v22.0'),
+    IG_BUSINESS_ACCOUNT_ID: z.string().default(''),
     ADMIN_KEY: z.string().default(''),
     IG_CACHE_TTL_MINUTES: z.coerce.number().int().positive().default(60),
     TOKEN_STORE_PATH: z.string().default('data/token.json'),
@@ -234,6 +238,15 @@ export const envSchema = z
         })
       }
     }
+
+    const rawIgBusinessId = data.IG_BUSINESS_ACCOUNT_ID.trim()
+    if (rawIgBusinessId !== '' && !/^\d{5,30}$/.test(rawIgBusinessId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['IG_BUSINESS_ACCOUNT_ID'],
+        message: 'IG_BUSINESS_ACCOUNT_ID harus berupa angka 5–30 digit.',
+      })
+    }
   })
 
 export const validateEnv = (rawEnv) => envSchema.safeParse(rawEnv)
@@ -267,4 +280,13 @@ export const env = {
   ...parsed.data,
   corsOriginList: parseOriginList(parsed.data.CORS_ORIGINS),
   clientOriginList: parseOriginList(parsed.data.CLIENT_ORIGIN),
+  dashboardOriginNormalized: (() => {
+    const raw = (parsed.data.DASHBOARD_ORIGIN || '').trim()
+    if (!raw) return ''
+    try {
+      return new URL(raw).origin
+    } catch {
+      return raw.replace(/\/+$/, '')
+    }
+  })(),
 }

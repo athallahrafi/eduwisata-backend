@@ -8,6 +8,7 @@ import {
   DEFAULT_INSTAGRAM_SETTINGS,
   SAMPLE_INSTAGRAM_POSTS,
 } from '../constants/instagramDefaults.js'
+import { upsertPublicObject } from '../storage/index.js'
 import { ApiError } from '../utils/ApiError.js'
 import { recordActivity } from './notification.service.js'
 
@@ -26,6 +27,30 @@ const ALLOWED_EXT_BY_MIME = {
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
+}
+
+/**
+ * Detects Meta access token family:
+ * - "facebook_graph": tokens starting with EAA (Graph API / Facebook Login)
+ * - "instagram_login": tokens for graph.instagram.com (Instagram Login, e.g. IGAA...)
+ */
+export const detectInstagramTokenType = (accessToken = '') => {
+  const clean = String(accessToken || '').trim()
+  if (/^EAA/i.test(clean)) return 'facebook_graph'
+  return 'instagram_login'
+}
+
+const formatMetaGraphError = (rawMessage = '', tokenApiType = 'instagram_login') => {
+  const msg = String(rawMessage || '').trim()
+  if (/cannot parse access token/i.test(msg)) {
+    return tokenApiType === 'facebook_graph'
+      ? `${msg} — Token EAA... terdeteksi untuk graph.facebook.com, tetapi formatnya tidak valid atau sudah dicabut.`
+      : `${msg} — Pastikan menggunakan token Instagram Login (IGAA...) atau token Facebook Graph API (EAA...) yang valid.`
+  }
+  if (/invalid oauth access token/i.test(msg) || /error validating access token/i.test(msg)) {
+    return `${msg} — Token kemungkinan kedaluwarsa, salah salin, atau sudah di-revoke di Meta App Dashboard.`
+  }
+  return msg
 }
 
 export const parseInstagramLimit = (rawLimit) => {
@@ -71,6 +96,7 @@ export const createInstagramService = ({
   notify = recordActivity,
   config = env,
   fetchFn = globalThis.fetch,
+  uploadPublicMedia,
   tokenStorePath = path.resolve(process.cwd(), config.TOKEN_STORE_PATH || 'data/token.json'),
   mediaCacheDir = path.resolve(process.cwd(), 'uploads/instagram'),
 } = {}) => {
@@ -242,16 +268,31 @@ export const createInstagramService = ({
       return { refreshed: false, reason: 'not_due' }
     }
 
+    const tokenApiType = detectInstagramTokenType(tokenRecord.accessToken)
+    const fbVer = config.FB_GRAPH_API_VERSION || 'v22.0'
+
     try {
-      const url = new URL('https://graph.instagram.com/refresh_access_token')
-      url.searchParams.set('grant_type', 'ig_refresh_token')
-      url.searchParams.set('access_token', tokenRecord.accessToken)
+      let url
+      if (tokenApiType === 'facebook_graph') {
+        if (!config.IG_APP_ID || !config.IG_APP_SECRET) {
+          return { refreshed: false, reason: 'facebook_manual_token' }
+        }
+        url = new URL(`https://graph.facebook.com/${fbVer}/oauth/access_token`)
+        url.searchParams.set('grant_type', 'fb_exchange_token')
+        url.searchParams.set('client_id', config.IG_APP_ID)
+        url.searchParams.set('client_secret', config.IG_APP_SECRET)
+        url.searchParams.set('fb_exchange_token', tokenRecord.accessToken)
+      } else {
+        url = new URL('https://graph.instagram.com/refresh_access_token')
+        url.searchParams.set('grant_type', 'ig_refresh_token')
+        url.searchParams.set('access_token', tokenRecord.accessToken)
+      }
 
       const res = await fetchFn(url.toString())
       const data = await res.json().catch(() => null)
 
       if (!res.ok || !data?.access_token) {
-        const errMsg = data?.error?.message || `HTTP ${res.status}`
+        const errMsg = formatMetaGraphError(data?.error?.message || `HTTP ${res.status}`, tokenApiType)
         lastRefreshError = `Gagal memperbarui token Instagram secara otomatis: ${errMsg}`
         return { refreshed: false, reason: 'error', error: lastRefreshError }
       }
@@ -261,6 +302,7 @@ export const createInstagramService = ({
         ...tokenRecord,
         accessToken: data.access_token,
         tokenType: data.token_type || 'bearer',
+        apiMode: tokenApiType,
         expiresIn,
         refreshedAt: now,
         expiresAt: now + expiresIn * 1000,
@@ -290,6 +332,27 @@ export const createInstagramService = ({
       const safeName = `${prefix.replace(/[^a-zA-Z0-9_-]/g, '')}${ext}`
       const buffer = Buffer.from(await response.arrayBuffer())
 
+      // Pada produksi Render + Supabase Storage, simpan cache ke bucket publik agar tidak hilang saat restart
+      // dan URL gambar dapat langsung diakses browser di Vercel tanpa proxy /api/instagram/media.
+      const shouldUseCloudStorage =
+        typeof uploadPublicMedia === 'function' || config.STORAGE_DRIVER === 'supabase'
+      if (shouldUseCloudStorage) {
+        try {
+          const uploader = uploadPublicMedia || upsertPublicObject
+          const uploaded = await uploader({
+            key: `instagram/cache/${safeName}`,
+            buffer,
+            contentType: contentType || 'image/jpeg',
+            cacheControl: '3600',
+          })
+          if (uploaded?.url) {
+            return uploaded.url
+          }
+        } catch {
+          // Fallback ke disk lokal bila upload ke storage publik sementara gagal
+        }
+      }
+
       await fs.mkdir(mediaCacheDir, { recursive: true })
       await fs.writeFile(path.join(mediaCacheDir, safeName), buffer)
       return `/api/instagram/media/${safeName}`
@@ -298,53 +361,7 @@ export const createInstagramService = ({
     }
   }
 
-  const fetchLiveInstagramFeed = async (accessToken, settings) => {
-    const headers = { Authorization: `Bearer ${accessToken}` }
-
-    const profileUrl =
-      'https://graph.instagram.com/v25.0/me?fields=user_id,username,name,account_type,profile_picture_url'
-    const mediaUrl =
-      'https://graph.instagram.com/v25.0/me/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp&limit=5'
-
-    const [profileRes, mediaRes] = await Promise.all([
-      fetchFn(profileUrl, { headers }),
-      fetchFn(mediaUrl, { headers }),
-    ])
-
-    const [profileJson, mediaJson] = await Promise.all([
-      profileRes.json().catch(() => null),
-      mediaRes.json().catch(() => null),
-    ])
-
-    if (!profileRes.ok || profileJson?.error) {
-      throw new Error(profileJson?.error?.message || `Gagal memuat profil (${profileRes.status})`)
-    }
-    if (!mediaRes.ok || mediaJson?.error) {
-      throw new Error(mediaJson?.error?.message || `Gagal memuat media (${mediaRes.status})`)
-    }
-
-    const rawUsername = profileJson.username || settings.username
-    const displayUsername = settings.useCustomProfileLabels ? settings.username : rawUsername
-    const displayName = settings.useCustomProfileLabels
-      ? settings.displayName
-      : profileJson.name || rawUsername
-
-    const cachedAvatarUrl = await cacheMediaLocally(
-      profileJson.profile_picture_url,
-      `avatar-${profileJson.user_id || rawUsername}`,
-      DEFAULT_INSTAGRAM_AVATAR,
-    )
-
-    const profile = {
-      username: displayUsername,
-      displayName,
-      avatarUrl: cachedAvatarUrl,
-      profileUrl: settings.useCustomProfileLabels
-        ? settings.profileUrl
-        : `https://www.instagram.com/${encodeURIComponent(rawUsername)}/`,
-    }
-
-    const rawItems = Array.isArray(mediaJson?.data) ? mediaJson.data : []
+  const mapMediaItems = async (rawItems, profile) => {
     const mapped = await Promise.all(
       rawItems.map(async (item, idx) => {
         const mediaType =
@@ -369,9 +386,189 @@ export const createInstagramService = ({
       }),
     )
 
-    const posts = mapped
+    return mapped
       .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
       .slice(0, MAX_POSTS)
+  }
+
+  const fetchFacebookGraphInstagramFeed = async (accessToken, settings, tokenRecord = null) => {
+    const headers = { Authorization: `Bearer ${accessToken}` }
+    const fbVer = config.FB_GRAPH_API_VERSION || 'v22.0'
+    const explicitIgId = String(
+      tokenRecord?.igBusinessAccountId || config.IG_BUSINESS_ACCOUNT_ID || '',
+    ).trim()
+
+    let igAccount = null
+
+    if (explicitIgId) {
+      const acctUrl = `https://graph.facebook.com/${fbVer}/${encodeURIComponent(explicitIgId)}?fields=id,username,name,profile_picture_url`
+      const acctRes = await fetchFn(acctUrl, { headers })
+      const acctJson = await acctRes.json().catch(() => null)
+      if (!acctRes.ok || acctJson?.error) {
+        throw new Error(
+          formatMetaGraphError(
+            acctJson?.error?.message || `Gagal memuat akun IG Business (${acctRes.status})`,
+            'facebook_graph',
+          ),
+        )
+      }
+      igAccount = acctJson
+    } else {
+      // 1) Coba sebagai Page Access Token (langsung punya instagram_business_account di /me)
+      const meUrl = `https://graph.facebook.com/${fbVer}/me?fields=id,name,username,profile_picture_url,instagram_business_account{id,username,name,profile_picture_url}`
+      const meRes = await fetchFn(meUrl, { headers })
+      const meJson = await meRes.json().catch(() => null)
+      if (!meRes.ok || meJson?.error) {
+        throw new Error(
+          formatMetaGraphError(
+            meJson?.error?.message || `Gagal memverifikasi token Facebook Graph (${meRes.status})`,
+            'facebook_graph',
+          ),
+        )
+      }
+      if (meJson?.instagram_business_account?.id) {
+        igAccount = meJson.instagram_business_account
+      } else {
+        // 2) Coba sebagai User Access Token (/me/accounts -> cari Facebook Page yang terhubung ke IG)
+        const accountsUrl = `https://graph.facebook.com/${fbVer}/me/accounts?fields=id,name,instagram_business_account{id,username,name,profile_picture_url}&limit=25`
+        const accountsRes = await fetchFn(accountsUrl, { headers })
+        const accountsJson = await accountsRes.json().catch(() => null)
+        if (!accountsRes.ok || accountsJson?.error) {
+          throw new Error(
+            formatMetaGraphError(
+              accountsJson?.error?.message ||
+                `Gagal membaca daftar Facebook Page (${accountsRes.status})`,
+              'facebook_graph',
+            ),
+          )
+        }
+        const pagesWithIg = (Array.isArray(accountsJson?.data) ? accountsJson.data : []).filter(
+          (page) => page?.instagram_business_account?.id,
+        )
+        if (pagesWithIg.length > 0) {
+          const targetUsername = String(settings.username || '').toLowerCase()
+          const matched = pagesWithIg.find(
+            (page) =>
+              String(page.instagram_business_account.username || '').toLowerCase() ===
+              targetUsername,
+          )
+          igAccount = (matched || pagesWithIg[0]).instagram_business_account
+        }
+      }
+    }
+
+    if (!igAccount?.id) {
+      throw new Error(
+        'Token Facebook Graph API (EAA...) terbaca, tetapi tidak ditemukan akun Instagram Business/Creator yang terhubung ke Facebook Page. Pastikan izin pages_show_list & instagram_basic aktif serta akun IG terhubung ke Facebook Page, atau gunakan token IGAA... dari menu Instagram -> API setup with Instagram login.',
+      )
+    }
+
+    const mediaUrl = `https://graph.facebook.com/${fbVer}/${encodeURIComponent(igAccount.id)}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp&limit=5`
+    const mediaRes = await fetchFn(mediaUrl, { headers })
+    const mediaJson = await mediaRes.json().catch(() => null)
+    if (!mediaRes.ok || mediaJson?.error) {
+      throw new Error(
+        formatMetaGraphError(
+          mediaJson?.error?.message || `Gagal memuat media Instagram (${mediaRes.status})`,
+          'facebook_graph',
+        ),
+      )
+    }
+
+    const rawUsername = igAccount.username || settings.username
+    const displayUsername = settings.useCustomProfileLabels ? settings.username : rawUsername
+    const displayName = settings.useCustomProfileLabels
+      ? settings.displayName
+      : igAccount.name || rawUsername
+
+    const cachedAvatarUrl = await cacheMediaLocally(
+      igAccount.profile_picture_url,
+      `avatar-${igAccount.id || rawUsername}`,
+      DEFAULT_INSTAGRAM_AVATAR,
+    )
+
+    const profile = {
+      username: displayUsername,
+      displayName,
+      avatarUrl: cachedAvatarUrl,
+      profileUrl: settings.useCustomProfileLabels
+        ? settings.profileUrl
+        : `https://www.instagram.com/${encodeURIComponent(rawUsername)}/`,
+    }
+
+    const rawItems = Array.isArray(mediaJson?.data) ? mediaJson.data : []
+    const posts = await mapMediaItems(rawItems, profile)
+
+    return {
+      profile,
+      posts,
+      total: posts.length,
+      source: 'instagram',
+    }
+  }
+
+  const fetchLiveInstagramFeed = async (accessToken, settings, tokenRecord = null) => {
+    const tokenApiType = detectInstagramTokenType(accessToken)
+    if (tokenApiType === 'facebook_graph') {
+      return fetchFacebookGraphInstagramFeed(accessToken, settings, tokenRecord)
+    }
+
+    const headers = { Authorization: `Bearer ${accessToken}` }
+    const igVer = config.IG_GRAPH_API_VERSION || 'v25.0'
+
+    const profileUrl = `https://graph.instagram.com/${igVer}/me?fields=user_id,username,name,account_type,profile_picture_url`
+    const mediaUrl = `https://graph.instagram.com/${igVer}/me/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp&limit=5`
+
+    const [profileRes, mediaRes] = await Promise.all([
+      fetchFn(profileUrl, { headers }),
+      fetchFn(mediaUrl, { headers }),
+    ])
+
+    const [profileJson, mediaJson] = await Promise.all([
+      profileRes.json().catch(() => null),
+      mediaRes.json().catch(() => null),
+    ])
+
+    if (!profileRes.ok || profileJson?.error) {
+      throw new Error(
+        formatMetaGraphError(
+          profileJson?.error?.message || `Gagal memuat profil (${profileRes.status})`,
+          'instagram_login',
+        ),
+      )
+    }
+    if (!mediaRes.ok || mediaJson?.error) {
+      throw new Error(
+        formatMetaGraphError(
+          mediaJson?.error?.message || `Gagal memuat media (${mediaRes.status})`,
+          'instagram_login',
+        ),
+      )
+    }
+
+    const rawUsername = profileJson.username || settings.username
+    const displayUsername = settings.useCustomProfileLabels ? settings.username : rawUsername
+    const displayName = settings.useCustomProfileLabels
+      ? settings.displayName
+      : profileJson.name || rawUsername
+
+    const cachedAvatarUrl = await cacheMediaLocally(
+      profileJson.profile_picture_url,
+      `avatar-${profileJson.user_id || rawUsername}`,
+      DEFAULT_INSTAGRAM_AVATAR,
+    )
+
+    const profile = {
+      username: displayUsername,
+      displayName,
+      avatarUrl: cachedAvatarUrl,
+      profileUrl: settings.useCustomProfileLabels
+        ? settings.profileUrl
+        : `https://www.instagram.com/${encodeURIComponent(rawUsername)}/`,
+    }
+
+    const rawItems = Array.isArray(mediaJson?.data) ? mediaJson.data : []
+    const posts = await mapMediaItems(rawItems, profile)
 
     return {
       profile,
@@ -439,11 +636,12 @@ export const createInstagramService = ({
     }
 
     try {
-      const fresh = await fetchLiveInstagramFeed(tokenRecord.accessToken, settings)
+      const fresh = await fetchLiveInstagramFeed(tokenRecord.accessToken, settings, tokenRecord)
       memoryCache = {
         ...fresh,
         fetchedAt: Date.now(),
       }
+      lastRefreshError = ''
       return {
         visible: settings.visible,
         profile: fresh.profile,
@@ -488,11 +686,31 @@ export const createInstagramService = ({
       getTokenHealth(),
       readSettingsSafe(),
     ])
+    const tokenApiType = tokenRecord?.accessToken
+      ? detectInstagramTokenType(tokenRecord.accessToken)
+      : null
+    const liveSyncReady = Boolean(
+      connected && memoryCache?.source === 'instagram' && !lastRefreshError,
+    )
+    const connectionState = expired
+      ? 'expired'
+      : !connected
+        ? 'disconnected'
+        : lastRefreshError
+          ? 'error'
+          : memoryCache?.source === 'instagram'
+            ? 'live'
+            : 'pending'
+
     return {
       instagramConnected: connected,
+      liveSyncReady,
+      connectionState,
+      tokenApiType,
+      igBusinessAccountId: tokenRecord?.igBusinessAccountId || config.IG_BUSINESS_ACCOUNT_ID || null,
       tokenExpired: expired,
       oauthConfigured: isOauthConfigured(),
-      source: connected ? 'instagram' : 'contoh',
+      source: liveSyncReady ? 'instagram' : 'contoh',
       tokenSource: tokenRecord
         ? tokenRecord.fromEnv
           ? 'env'
@@ -506,18 +724,25 @@ export const createInstagramService = ({
     }
   }
 
-  const saveManualAccessToken = async ({ accessToken, expiresInDays = 60 }, user) => {
+  const saveManualAccessToken = async (
+    { accessToken, expiresInDays = 60, igBusinessAccountId = '' },
+    user,
+  ) => {
     const cleanToken = typeof accessToken === 'string' ? accessToken.trim() : ''
     if (!cleanToken) {
       throw ApiError.badRequest('IG_ACCESS_TOKEN wajib diisi.')
     }
 
+    const cleanIgId = typeof igBusinessAccountId === 'string' ? igBusinessAccountId.trim() : ''
+    const apiMode = detectInstagramTokenType(cleanToken)
     const now = Date.now()
     const days = Math.min(365, Math.max(1, Number(expiresInDays) || 60))
     const expiresIn = days * 24 * 60 * 60
     const tokenPayload = {
       accessToken: cleanToken,
       tokenType: 'bearer',
+      apiMode,
+      ...(cleanIgId ? { igBusinessAccountId: cleanIgId } : {}),
       expiresIn,
       obtainedAt: now,
       refreshedAt: now,

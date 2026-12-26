@@ -117,6 +117,32 @@ export async function putObject({ visibility = 'PUBLIC', key, buffer, contentTyp
   return { bucket, key }
 }
 
+/**
+ * Stores or replaces a PUBLIC object (used for refreshed Instagram media cache on cloud storage).
+ */
+export async function upsertPublicObject({ key, buffer, contentType, cacheControl = '3600' }) {
+  const bucket = bucketOf('PUBLIC')
+  const cleanKey = String(key || '').trim().replace(/^\/+/, '')
+  if (!cleanKey) {
+    throw ApiError.badRequest('Key storage tidak boleh kosong.')
+  }
+  if (getDriver() === 'supabase') {
+    const { error } = await getSupabase().storage.from(bucket).upload(cleanKey, buffer, {
+      contentType,
+      upsert: true,
+      cacheControl: String(cacheControl || '3600'),
+    })
+    if (error) {
+      throw new Error(`Upload cache Supabase Storage gagal: ${error.message}`)
+    }
+  } else {
+    const full = localFilePath('PUBLIC', cleanKey)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, buffer)
+  }
+  return { bucket, key: cleanKey, url: publicUrl(cleanKey) }
+}
+
 export async function deleteObject({ visibility = 'PUBLIC', key }) {
   const bucket = bucketOf(visibility)
   if (getDriver() === 'supabase') {
