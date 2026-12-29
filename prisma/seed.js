@@ -264,7 +264,7 @@ async function main() {
   <li>Menikmati kuliner tradisional serta berbelanja produk UMKM lokal.</li>
 </ul>`,
       coverImage: 'https://placehold.co/600x360/198754/ffffff?text=Wisata+Edukasi+Belik+Ayu',
-      authorName: 'Tim KKN Belik Ayu',
+      authorName: 'Tim Naraksa | Aksara Mahasiswa Universitas Ahmad Dahlan',
       authorId: admin.id,
       topic: 'Profil Wisata',
       tags: ['eduwisata', 'alam', 'belik ayu'],

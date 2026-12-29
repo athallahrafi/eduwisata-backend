@@ -150,7 +150,7 @@ const options = {
               example: '<h2>Judul Bagian</h2><p>Isi artikel lengkap dalam HTML.</p>',
             },
             coverImage: { type: 'string', nullable: true },
-            authorName: { type: 'string', example: 'Tim KKN Belik Ayu' },
+            authorName: { type: 'string', example: 'Tim  Naraksa | Aksara Mahasiswa UAD' },
             topic: { type: 'string', example: 'Profil Wisata' },
             tags: {
               type: 'array',
