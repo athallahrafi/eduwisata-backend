@@ -722,7 +722,12 @@ describe('Registration, Authentication, Single-IP RTO & Authorization Controls',
           method: 'POST',
           token: editorToken,
           ip: editorIp,
-          body: { name: 'Produk Editor', price: 25000, status: 'DRAFT' },
+          body: {
+            name: 'Produk Editor',
+            price: 25000,
+            status: 'DRAFT',
+            image: 'https://example.com/produk-editor.webp',
+          },
         })
       ).status,
       201,

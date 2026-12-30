@@ -153,7 +153,16 @@ export const createProductSchema = {
       orchidAttribute: orchidAttributeSchema.optional().nullable(),
       honeyAttribute: honeyAttributeSchema.optional().nullable(),
     })
-    .strict(),
+    .strict()
+    .refine(
+      (data) =>
+        Boolean(data.image && data.image.trim()) ||
+        (Array.isArray(data.images) && data.images.some((item) => Boolean(item && item.trim()))),
+      {
+        message: 'Foto produk wajib diunggah minimal 1 foto.',
+        path: ['image'],
+      },
+    ),
 }
 
 export const updateProductSchema = {
@@ -180,7 +189,23 @@ export const updateProductSchema = {
     .strict()
     .refine((data) => Object.keys(data).length > 0, {
       message: 'Minimal satu field harus diubah.',
-    }),
+    })
+    .refine(
+      (data) => {
+        if (data.image === undefined && data.images === undefined) return true
+        const hasPrimary = Boolean(data.image && data.image.trim())
+        const hasArrayPhoto =
+          Array.isArray(data.images) && data.images.some((item) => Boolean(item && item.trim()))
+        if (data.images !== undefined) {
+          return hasPrimary || hasArrayPhoto
+        }
+        return hasPrimary
+      },
+      {
+        message: 'Produk wajib memiliki minimal 1 foto produk.',
+        path: ['image'],
+      },
+    ),
 }
 
 export const updateProductFlagsSchema = {

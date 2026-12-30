@@ -240,6 +240,7 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
         stock: 15,
         status: 'ACTIVE',
         featured: true,
+        image: 'https://example.com/produk-uji-relasi.webp',
         shortDescription: 'Produk singkat uji coba',
       }),
     })
@@ -505,6 +506,7 @@ describe('Eduwisata Belik Ayu RESTful API', () => {
         name: 'Produk Audit Test',
         price: 25000,
         status: 'ACTIVE',
+        image: 'https://example.com/produk-audit-test.webp',
       }),
     })
     const prodJson = await prodRes.json()

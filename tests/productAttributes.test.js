@@ -256,9 +256,28 @@ describe('Product Categories (Anggrek & Madu Lanceng) & Attribute Validation', (
         price: 95000,
         stock: 5,
         unit: 'pot',
+        image: 'https://example.com/anggrek.jpg',
       }),
     })
     assert.equal(missingOrchidRes.status, 400)
+
+    // 4. Missing required product photo
+    const missingPhotoRes = await fetch(`${baseUrl}/api/v1/products`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Produk Tanpa Foto',
+        price: 50000,
+        stock: 5,
+        unit: 'pot',
+      }),
+    })
+    assert.equal(missingPhotoRes.status, 400)
+    const missingPhotoJson = await missingPhotoRes.json()
+    assert.ok(
+      Array.isArray(missingPhotoJson.error.errors) &&
+        missingPhotoJson.error.errors.some((e) => /foto produk wajib/i.test(e.message)),
+    )
   })
 
   it('creates Anggrek and Madu Lanceng products and filters public catalog by category attributes', async () => {
@@ -306,6 +325,7 @@ describe('Product Categories (Anggrek & Madu Lanceng) & Attribute Validation', (
         price: 85000,
         unit: 'botol kaca 250ml',
         stock: 20,
+        image: 'https://example.com/madu-kaliandra.jpg',
         shortDescription: 'Madu lebah tanpa sengat',
         storageLocation: 'Suhu Ruang Sejuk',
         suitableFor: 'Konsumsi Harian',
@@ -327,6 +347,18 @@ describe('Product Categories (Anggrek & Madu Lanceng) & Attribute Validation', (
     const honeyJson = await honeyCreate.json()
     assert.equal(honeyJson.data.storageLocation, 'Suhu Ruang Sejuk')
     assert.equal(honeyJson.data.suitableFor, 'Konsumsi Harian')
+    assert.deepEqual(honeyJson.data.images, ['https://example.com/madu-kaliandra.jpg'])
+
+    // Clearing all product photos on update must be rejected
+    const clearPhotoRes = await fetch(`${baseUrl}/api/v1/products/${honeyJson.data.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        image: null,
+        images: [],
+      }),
+    })
+    assert.equal(clearPhotoRes.status, 400)
 
     const honeyUpdate = await fetch(`${baseUrl}/api/v1/products/${honeyJson.data.id}`, {
       method: 'PUT',

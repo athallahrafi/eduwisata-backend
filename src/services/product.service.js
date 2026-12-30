@@ -294,6 +294,17 @@ export const createProduct = async (payload, user) => {
   }
 
   const cleanImages = normalizeImages(payload.images, payload.image)
+  if (cleanImages.length === 0) {
+    throw ApiError.badRequest('Foto produk wajib diunggah minimal 1 foto.', [
+      {
+        domain: 'validation',
+        reason: 'requiredProductImage',
+        message: 'Foto produk wajib diunggah minimal 1 foto.',
+        location: 'image',
+        locationType: 'body',
+      },
+    ])
+  }
   const actorName = user?.name || 'Admin Eduwisata'
 
   const createData = {
@@ -388,6 +399,17 @@ export const updateProduct = async (id, payload, user) => {
       payload.images !== undefined ? payload.images : existing.images,
       payload.image !== undefined ? payload.image : undefined,
     )
+    if (cleanImages.length === 0) {
+      throw ApiError.badRequest('Produk wajib memiliki minimal 1 foto produk.', [
+        {
+          domain: 'validation',
+          reason: 'requiredProductImage',
+          message: 'Produk wajib memiliki minimal 1 foto produk.',
+          location: 'image',
+          locationType: 'body',
+        },
+      ])
+    }
     data.images = cleanImages
     data.image = cleanImages[0] ?? null
   }
